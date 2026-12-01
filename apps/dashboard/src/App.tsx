@@ -1404,7 +1404,7 @@ function App() {
 
             <div className="mt-auto flex items-center gap-2">
               <Button
-                aria-label="Open dashboard"
+                aria-label="Open settings"
                 className="h-9 w-9 shrink-0 rounded-xl border-border/80 bg-background/55"
                 onClick={() => {
                   void openDashboardSettingsView();
@@ -2127,8 +2127,8 @@ function App() {
                       Session ledger
                     </CardTitle>
                     <CardDescription>
-                      Structured view using shadcn Table instead of layout div
-                      grids.
+                      Recent Codex sessions with model, status, token usage, and
+                      rate-limit load.
                     </CardDescription>
                   </div>
                   <Badge
