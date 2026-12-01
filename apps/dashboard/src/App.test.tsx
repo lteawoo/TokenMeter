@@ -309,6 +309,23 @@ describe("App workspace scope selection", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("describes the session ledger in the Sessions tab", async () => {
+    render(<App />);
+
+    const sessionsTab = await screen.findByRole("tab", { name: "Sessions" });
+    fireEvent.mouseDown(sessionsTab);
+    fireEvent.click(sessionsTab);
+
+    const sessionsPanel = within(await screen.findByRole("tabpanel", { name: "Sessions" }));
+    expect(sessionsPanel.getByText("Session ledger")).toBeInTheDocument();
+    expect(sessionsPanel.queryByText(/shadcn Table/)).not.toBeInTheDocument();
+    expect(
+      sessionsPanel.getByText(
+        "Recent Codex sessions with model, status, token usage, and rate-limit load.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("uses a narrow-width listbox selector in panel mode and keeps the active scope visible", async () => {
     getRuntimeKindMock.mockReturnValue("desktop");
     window.history.replaceState({}, "", "/?view=panel");
@@ -381,13 +398,14 @@ describe("App workspace scope selection", () => {
 
     render(<App />);
 
-    const dashboardButtons = await screen.findAllByRole("button", {
-      name: /open dashboard/i,
+    const settingsButton = await screen.findByRole("button", {
+      name: "Open settings",
     });
-    fireEvent.click(dashboardButtons[0]);
-    fireEvent.click(dashboardButtons[1]);
-
+    fireEvent.click(settingsButton);
     expect(openDashboardSettingsViewMock).toHaveBeenCalledTimes(1);
+
+    const dashboardButton = screen.getByRole("button", { name: "Open Dashboard" });
+    fireEvent.click(dashboardButton);
     expect(openDashboardViewMock).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
   });
