@@ -13,12 +13,12 @@ use tauri::{AppHandle, Manager, Runtime, Url};
 
 use super::{
     add_daily_usage_record, add_usage, add_usage_value, modified_unix_ms, DailyUsageSummary,
-    ProviderId, SessionSummary, UsageOverview, UsageTotals,
+    ProviderId, ProviderScope, SessionSummary, UsageOverview, UsageTotals,
 };
 
 const TRANSCRIPT_NAME: &str = "transcript.jsonl";
 const CACHE_FILE_NAME: &str = "antigravity-session-summary-cache.json";
-const CACHE_VERSION: u32 = 1;
+const SESSION_SUMMARY_CACHE_VERSION: u32 = 2;
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Default)]
@@ -168,7 +168,7 @@ fn parse_transcript(path: &Path, fallback: DateTime<Utc>) -> io::Result<Transcri
 fn load_cache(path: Option<&Path>) -> BTreeMap<PathBuf, CachedTranscript> {
     path.and_then(|path| fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice::<TranscriptCache>(&bytes).ok())
-        .filter(|cache| cache.version == CACHE_VERSION)
+        .filter(|cache| cache.version == SESSION_SUMMARY_CACHE_VERSION)
         .map(|cache| cache.entries)
         .unwrap_or_default()
 }
@@ -313,6 +313,7 @@ fn overview_from_root(
             add_daily_usage_record(
                 &mut daily_usage,
                 &DailyUsageSummary {
+                    provider: ProviderId::Antigravity,
                     date: date.clone(),
                     cwd: cwd.clone(),
                     file_path: cwd.is_none().then(|| file_path.clone()),
@@ -328,6 +329,7 @@ fn overview_from_root(
         sessions.insert(
             id.clone(),
             SessionSummary {
+                provider: ProviderId::Antigravity,
                 id,
                 file_path,
                 file_name: TRANSCRIPT_NAME.into(),
@@ -348,7 +350,7 @@ fn overview_from_root(
     if let Some(path) = cache_path {
         if cache_changed || !previous_cache.is_empty() {
             let cache = TranscriptCache {
-                version: CACHE_VERSION,
+                version: SESSION_SUMMARY_CACHE_VERSION,
                 entries: next_cache,
             };
             if let Err(error) = save_cache(path, cache) {
@@ -367,7 +369,7 @@ fn overview_from_root(
     }
 
     UsageOverview {
-        provider: ProviderId::Antigravity,
+        provider: ProviderScope::Antigravity,
         capabilities: ProviderId::Antigravity.capabilities(),
         generated_at: now.to_rfc3339_opts(SecondsFormat::Secs, true),
         sessions_dir: brain_dir.display().to_string(),
@@ -396,7 +398,7 @@ pub(super) fn get_overview<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{providers::format_tray_status, settings::TrayMetricMode};
+    use crate::{providers::format_tray_status, settings::{TrayMetricMode, TrayPresentationMode}};
     use chrono::TimeZone;
     use rusqlite::params;
     use serde_json::json;
@@ -621,7 +623,7 @@ mod tests {
         save_cache(
             &cache_path,
             TranscriptCache {
-                version: CACHE_VERSION,
+                version: SESSION_SUMMARY_CACHE_VERSION,
                 entries,
             },
         )
@@ -669,7 +671,7 @@ mod tests {
             fixture.write_transcript("second", &[step(&today, total / 2, 0, 0)]);
             let overview = overview_from_root(&fixture.0, None, 1, now);
             assert_eq!(
-                format_tray_status(&overview, TrayMetricMode::Weekly).as_deref(),
+                format_tray_status(&overview, TrayMetricMode::Weekly, TrayPresentationMode::TextOnly).as_deref(),
                 Some(expected)
             );
         }

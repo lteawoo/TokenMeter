@@ -1,22 +1,24 @@
-import { PROVIDER_CAPABILITIES, type DailyUsageSummary } from "@tokenmeter/core";
+import type { DailyUsageSummary, SessionSummary } from "@tokenmeter/core";
 import { describe, expect, it } from "vitest";
 
 import {
+  aggregateProviderUsage,
   aggregateWorkspaceUsage,
   buildScopedUsageMetrics,
   buildUsagePeriodMetrics,
   filterDailyUsageByPeriod,
   formatCompactTokenNumber,
+  formatPercent,
   formatRateLimitRemainingPercent,
-  formatRateLimitUsedPercent,
   getProviderLabel,
 } from "@/lib/usage-metrics";
-import { ALL_WORKSPACES_VALUE } from "@/lib/workspace-scope";
+import { ALL_WORKSPACES_VALUE, buildWorkspaceScopeSummaries } from "@/lib/workspace-scope";
 
 const todayKey = "2026-03-22";
 
 function dailyUsage(date: string, totalTokens: number, cwd: string | null = "/work/alpha"): DailyUsageSummary {
   return {
+    provider: "codex",
     date,
     cwd,
     filePath: null,
@@ -85,6 +87,78 @@ describe("usage metrics", () => {
     ]);
   });
 
+  it("ranks provider totals and session counts while combining shared workspaces and days", () => {
+    const records: DailyUsageSummary[] = [
+      dailyUsage(todayKey, 60),
+      { ...dailyUsage(todayKey, 120), provider: "antigravity", sessionCount: 3 },
+      dailyUsage("2026-03-21", 20),
+      { ...dailyUsage("2026-03-01", 200), provider: "antigravity" },
+    ];
+    const recent = buildUsagePeriodMetrics(records, todayKey, "7d", "all");
+
+    expect(recent.providerUsageRanking).toEqual(aggregateProviderUsage(records.slice(0, 3)));
+    expect(recent.providerUsageRanking).toMatchObject([
+      { provider: "antigravity", label: "Antigravity", sessionCount: 3, usage: { totalTokens: 120 } },
+      { provider: "codex", label: "Codex", sessionCount: 2, usage: { totalTokens: 80 } },
+    ]);
+    expect(recent.workspaceUsageRanking).toMatchObject([
+      { value: "/work/alpha", sessionCount: 5, usage: { totalTokens: 200 } },
+    ]);
+    expect(recent.usageChartData.at(-1)?.totalTokens).toBe(180);
+    expect(buildUsagePeriodMetrics(records, todayKey, "30d", "all").providerUsageRanking[0])
+      .toMatchObject({ provider: "antigravity", sessionCount: 4, usage: { totalTokens: 320 } });
+  });
+
+  it("finds the latest rate-limit snapshot within the selected workspace", () => {
+    const newest: SessionSummary = {
+      id: "shared",
+      provider: "antigravity",
+      cwd: "/work/alpha",
+      filePath: "/logs/antigravity.jsonl",
+      fileName: "antigravity.jsonl",
+      updatedAt: `${todayKey}T10:00:00Z`,
+      status: "active",
+      model: null,
+      effort: null,
+      totalUsage: null,
+      lastUsage: null,
+      primaryRateLimit: null,
+      secondaryRateLimit: null,
+    };
+    const otherWorkspace: SessionSummary = {
+      ...newest,
+      cwd: "/work/beta",
+      updatedAt: `${todayKey}T09:00:00Z`,
+    };
+    const codex: SessionSummary = {
+      ...newest,
+      provider: "codex",
+      filePath: "/logs/codex.jsonl",
+      updatedAt: `${todayKey}T08:00:00Z`,
+      secondaryRateLimit: { usedPercent: 0, windowMinutes: 10080, resetsAt: null },
+    };
+    const sessions = [newest, otherWorkspace, codex];
+    const workspaceSummaries = buildWorkspaceScopeSummaries(sessions);
+    expect(workspaceSummaries.map(({ value, sessionCount }) => [value, sessionCount]))
+      .toEqual([["/work/alpha", 2], ["/work/beta", 1]]);
+
+    const scope = (selectedWorkspace: string) => buildScopedUsageMetrics({
+      sessions,
+      dailyUsageRecords: [],
+      workspaceSummaries,
+      selectedWorkspace,
+      todayKey,
+    });
+    const shared = scope("/work/alpha");
+    expect(shared.latest).toBe(newest);
+    expect(shared.latestRateLimitSession).toBe(codex);
+    expect(formatRateLimitRemainingPercent(shared.latestRateLimitSession?.primaryRateLimit?.usedPercent))
+      .toBe("N/A");
+    expect(formatRateLimitRemainingPercent(shared.latestRateLimitSession?.secondaryRateLimit?.usedPercent))
+      .toBe("100%");
+    expect(scope("/work/beta").latestRateLimitSession).toBe(otherWorkspace);
+  });
+
   it("preserves rolling buckets and All fallbacks for empty inputs", () => {
     const scope = buildScopedUsageMetrics({
       sessions: [],
@@ -109,21 +183,20 @@ describe("usage metrics", () => {
     });
   });
 
-  it("labels Codex and Antigravity providers", () => {
+  it("labels All, Codex, and Antigravity provider scopes", () => {
+    expect(getProviderLabel("all")).toBe("All");
     expect(getProviderLabel("codex")).toBe("Codex");
     expect(getProviderLabel("antigravity")).toBe("Antigravity");
     expect(getProviderLabel(undefined)).toBe("Codex");
   });
 
   it("preserves Codex percentages and displays N/A when limits are unavailable", () => {
-    const { codex, antigravity } = PROVIDER_CAPABILITIES;
-    expect(formatRateLimitUsedPercent(codex, 25.5)).toBe("26%");
-    expect(formatRateLimitRemainingPercent(codex, 25.5)).toBe("74%");
-    expect(formatRateLimitUsedPercent(codex, undefined)).toBe("0%");
-    expect(formatRateLimitRemainingPercent(codex, null)).toBe("100%");
-    expect(formatRateLimitRemainingPercent(codex, 125)).toBe("0%");
-    expect(formatRateLimitUsedPercent(antigravity, 25.5)).toBe("N/A");
-    expect(formatRateLimitRemainingPercent(antigravity, undefined)).toBe("N/A");
+    expect(formatPercent(25.5)).toBe("26%");
+    expect(formatRateLimitRemainingPercent(25.5)).toBe("74%");
+    expect(formatRateLimitRemainingPercent(0)).toBe("100%");
+    expect(formatRateLimitRemainingPercent(125)).toBe("0%");
+    expect(formatRateLimitRemainingPercent(null)).toBe("N/A");
+    expect(formatRateLimitRemainingPercent(undefined)).toBe("N/A");
   });
 
   it.each([

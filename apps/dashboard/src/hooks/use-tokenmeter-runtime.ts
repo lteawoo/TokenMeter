@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ProviderId, UsageOverview } from "@tokenmeter/core";
+import type { ProviderScope, UsageOverview } from "@tokenmeter/core";
 
 import {
   DEFAULT_APP_SETTINGS,
@@ -55,12 +55,6 @@ function isDocumentVisible() {
   return document.visibilityState === "visible";
 }
 
-function getActiveRootPath(settings: AppSettings) {
-  return settings.activeProvider === "codex"
-    ? settings.codexRootPath
-    : settings.antigravityRootPath;
-}
-
 export function useTokenMeterRuntime() {
   const [overview, setOverview] = useState<UsageOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -97,13 +91,17 @@ export function useTokenMeterRuntime() {
   const surfaceVisible = isDesktop ? windowVisible && documentVisible : documentVisible;
 
   const activeProvider = settings.activeProvider;
-  const activeRootPath = getActiveRootPath(settings);
+  const activeCodexRoot = activeProvider !== "antigravity" ? settings.codexRootPath : null;
+  const activeAntigravityRoot = activeProvider !== "codex" ? settings.antigravityRootPath : null;
 
   const applySettings = useCallback((nextSettings: AppSettings) => {
     const previousSettings = settingsRef.current;
     if (
       previousSettings.activeProvider !== nextSettings.activeProvider ||
-      getActiveRootPath(previousSettings) !== getActiveRootPath(nextSettings)
+      (nextSettings.activeProvider !== "antigravity" &&
+        previousSettings.codexRootPath !== nextSettings.codexRootPath) ||
+      (nextSettings.activeProvider !== "codex" &&
+        previousSettings.antigravityRootPath !== nextSettings.antigravityRootPath)
     ) {
       requestInFlightRef.current = null;
       overviewRef.current = null;
@@ -307,7 +305,7 @@ export function useTokenMeterRuntime() {
     }
   }, []);
 
-  const selectProvider = useCallback(async (provider: ProviderId) => {
+  const selectProvider = useCallback(async (provider: ProviderScope) => {
     const currentSettings = settingsRef.current;
     if (provider === currentSettings.activeProvider) {
       return;
@@ -478,7 +476,7 @@ export function useTokenMeterRuntime() {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [activeProvider, activeRootPath, isDesktopPanel, loadOverview, settingsLoaded, surfaceVisible]);
+  }, [activeProvider, activeCodexRoot, activeAntigravityRoot, isDesktopPanel, loadOverview, settingsLoaded, surfaceVisible]);
 
   const handleSaveSettings = useCallback(
     async (nextSettings: AppSettings) => {

@@ -127,6 +127,7 @@ function createEmptySessionSummary(filePath: string): SessionSummary {
   const fileName = path.basename(filePath);
 
   return {
+    provider: "codex",
     id: fileName.replace(/\.jsonl$/i, ""),
     filePath,
     fileName,
@@ -245,6 +246,7 @@ async function parseCodexSessionFile(
       const totalUsage = toUsageTotals(info?.total_token_usage);
       if (totalUsage) {
         addDailyUsage(dailyUsageByKey, {
+          provider: "codex",
           date: localDateKeyFromTimestamp(event.timestamp, fallbackDate),
           cwd: summary.cwd,
           filePath,

@@ -1,7 +1,7 @@
 import type {
   DailyUsageSummary,
-  ProviderCapabilities,
   ProviderId,
+  ProviderScope,
   SessionSummary,
   UsageOverview,
 } from "@tokenmeter/core";
@@ -34,18 +34,12 @@ export function formatCompactTokenNumber(value: number | null | undefined) {
   return numericValue.toLocaleString();
 }
 
-export function formatRateLimitUsedPercent(
-  capabilities: ProviderCapabilities,
-  value: number | null | undefined,
-) {
-  return capabilities.rateLimits ? `${Math.round(value ?? 0)}%` : "N/A";
+export function formatPercent(value: number) {
+  return `${Math.round(value)}%`;
 }
 
-export function formatRateLimitRemainingPercent(
-  capabilities: ProviderCapabilities,
-  value: number | null | undefined,
-) {
-  return capabilities.rateLimits ? `${Math.max(0, 100 - Math.round(value ?? 0))}%` : "N/A";
+export function formatRateLimitRemainingPercent(value: number | null | undefined) {
+  return value == null ? "N/A" : `${Math.max(0, 100 - Math.round(value))}%`;
 }
 
 export function formatSharePercent(value: number | null | undefined) {
@@ -108,7 +102,10 @@ export function formatModelLabel(session: Pick<SessionSummary, "model" | "effort
   return `${session.model} · ${session.effort}`;
 }
 
-export function getProviderLabel(provider: ProviderId | null | undefined) {
+export function getProviderLabel(provider: ProviderScope | null | undefined) {
+  if (provider === "all") {
+    return "All";
+  }
   return provider === "antigravity" ? "Antigravity" : "Codex";
 }
 
@@ -133,6 +130,13 @@ export type WorkspaceUsageSummary = {
   usage: UsageOverview["totals"];
 };
 
+export type ProviderUsageSummary = {
+  provider: ProviderId;
+  label: string;
+  sessionCount: number;
+  usage: UsageOverview["totals"];
+};
+
 export type TopSessionChartPoint = {
   label: string;
   totalTokens: number;
@@ -143,6 +147,7 @@ export type TopSessionChartPoint = {
 export type ScopedUsageMetrics = {
   filteredSessions: SessionSummary[];
   latest: SessionSummary | null;
+  latestRateLimitSession: SessionSummary | null;
   filteredDailyUsageRecords: DailyUsageSummary[];
   dailyChartData: DailyChartPoint[];
   todayDailyUsage: DailyChartPoint;
@@ -286,6 +291,27 @@ export function aggregateWorkspaceUsage(records: DailyUsageSummary[]): Workspace
     .sort((left, right) => right.usage.totalTokens - left.usage.totalTokens);
 }
 
+export function aggregateProviderUsage(records: DailyUsageSummary[]): ProviderUsageSummary[] {
+  const totalsByProvider = new Map<ProviderId, ProviderUsageSummary>();
+  for (const provider of ["codex", "antigravity"] as const) {
+    totalsByProvider.set(provider, {
+      provider,
+      label: getProviderLabel(provider),
+      sessionCount: 0,
+      usage: { ...ZERO_USAGE_TOTALS },
+    });
+  }
+  for (const record of records) {
+    const summary = totalsByProvider.get(record.provider);
+    if (summary) {
+      summary.sessionCount += record.sessionCount;
+      summary.usage = addUsageTotals(summary.usage, record.usage);
+    }
+  }
+  return Array.from(totalsByProvider.values())
+    .sort((left, right) => right.usage.totalTokens - left.usage.totalTokens);
+}
+
 function getPeakDay(chartData: DailyChartPoint[], todayKey: string) {
   return chartData.reduce(
     (peak, record) => (record.totalTokens > peak.totalTokens ? record : peak),
@@ -313,6 +339,10 @@ export function buildScopedUsageMetrics({
   const filteredDailyUsageRecords = allWorkspaces
     ? dailyUsageRecords
     : dailyUsageRecords.filter((record) => getDailyWorkspaceValue(record) === selectedWorkspace);
+  const latest = filteredSessions[0] ?? null;
+  const latestRateLimitSession = filteredSessions.find(
+    (session) => session.primaryRateLimit || session.secondaryRateLimit,
+  ) ?? latest;
 
   const dailyChartData = aggregateDailyUsageForPeriod(filteredDailyUsageRecords, todayKey, "7d");
   const todayDailyUsage = dailyChartData.at(-1) ?? createEmptyDailyUsagePoint(todayKey);
@@ -353,7 +383,8 @@ export function buildScopedUsageMetrics({
 
   return {
     filteredSessions,
-    latest: filteredSessions[0] ?? null,
+    latest,
+    latestRateLimitSession,
     filteredDailyUsageRecords,
     dailyChartData,
     todayDailyUsage,
@@ -371,6 +402,7 @@ export function buildUsagePeriodMetrics(
   filteredDailyUsageRecords: DailyUsageSummary[],
   todayKey: string,
   usagePeriod: UsagePeriod,
+  providerScope?: ProviderScope,
 ) {
   const usagePeriodRecords = filterDailyUsageByPeriod(filteredDailyUsageRecords, todayKey, usagePeriod);
   const usageChartData = aggregateDailyUsageForPeriod(usagePeriodRecords, todayKey, usagePeriod);
@@ -391,5 +423,6 @@ export function buildUsagePeriodMetrics(
     usagePeriodAverage: Math.round(usagePeriodTotals.totalTokens / Math.max(usageActiveDays, 1)),
     usagePeakDay: getPeakDay(usageChartData, todayKey),
     workspaceUsageRanking: aggregateWorkspaceUsage(usagePeriodRecords),
+    providerUsageRanking: providerScope === "all" ? aggregateProviderUsage(usagePeriodRecords) : [],
   };
 }

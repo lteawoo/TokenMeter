@@ -93,6 +93,7 @@ async function parseConversation(
 
   const cwd = getWorkspacePath(metadata?.workspace_uris);
   const summary: SessionSummary = {
+    provider: "antigravity",
     id,
     filePath,
     fileName,
@@ -153,6 +154,7 @@ async function parseConversation(
       summary.model = typeof event.model === "string" ? event.model : summary.model;
     }
     addDailyUsage(dailyUsage, {
+      provider: "antigravity",
       date: formatLocalDateKey(new Date(stepTime)),
       cwd,
       filePath,

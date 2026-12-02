@@ -1,12 +1,15 @@
-import type { ProviderId } from "@tokenmeter/core";
+import type { ProviderScope } from "@tokenmeter/core";
+
+export const PROVIDER_SCOPES = ["all", "codex", "antigravity"] as const satisfies readonly ProviderScope[];
 
 export type ThemeMode = "system" | "dark" | "light";
-export type TrayMetricMode = "five-hour" | "weekly" | "both";
-export type TrayPresentationMode = "text-only";
+export type TrayMetricMode = "five-hour" | "weekly" | "both" | "today";
+export type TrayPresentationMode = "icon-and-text" | "text-only";
 
 export type AppSettings = {
   codexRootPath: string;
-  activeProvider: ProviderId;
+  activeProvider: ProviderScope;
+  trayProvider: ProviderScope;
   antigravityRootPath: string;
   themeMode: ThemeMode;
   trayMetricMode: TrayMetricMode;
@@ -16,10 +19,11 @@ export type AppSettings = {
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   codexRootPath: "~/.codex",
   activeProvider: "codex",
+  trayProvider: "codex",
   antigravityRootPath: "~/.gemini/antigravity-cli",
   themeMode: "dark",
   trayMetricMode: "weekly",
-  trayPresentationMode: "text-only",
+  trayPresentationMode: "icon-and-text",
 };
 
 export function resolveThemeMode(themeMode: ThemeMode) {

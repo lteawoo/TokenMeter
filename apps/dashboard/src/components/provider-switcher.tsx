@@ -1,14 +1,13 @@
-import type { ProviderId } from "@tokenmeter/core";
+import type { ProviderScope } from "@tokenmeter/core";
 
 import { Button } from "@/components/ui/button";
+import { PROVIDER_SCOPES } from "@/lib/app-settings";
 import { getProviderLabel } from "@/lib/usage-metrics";
 
-const PROVIDERS: ProviderId[] = ["codex", "antigravity"];
-
 type ProviderSwitcherProps = {
-  activeProvider: ProviderId;
+  activeProvider: ProviderScope;
   disabled: boolean;
-  onSelect: (provider: ProviderId) => void;
+  onSelect: (provider: ProviderScope) => void;
 };
 
 export function ProviderSwitcher({ activeProvider, disabled, onSelect }: ProviderSwitcherProps) {
@@ -18,7 +17,7 @@ export function ProviderSwitcher({ activeProvider, disabled, onSelect }: Provide
       className="inline-flex w-fit gap-1 rounded-xl border border-border/70 bg-background/55 p-1"
       role="group"
     >
-      {PROVIDERS.map((provider) => {
+      {PROVIDER_SCOPES.map((provider) => {
         const selected = provider === activeProvider;
         return (
           <Button

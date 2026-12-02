@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mergeProviderOverviews } from "@tokenmeter/core";
 import type {
   DailyUsageSummary,
-  ProviderId,
+  ProviderScope,
   SessionSummary,
   UsageOverview,
   UsageTotals,
@@ -101,6 +102,7 @@ function createSession(
   overrides: Partial<SessionSummary> & Pick<SessionSummary, "id" | "cwd" | "updatedAt">,
 ): SessionSummary {
   return {
+    provider: overrides.provider ?? "codex",
     id: overrides.id,
     filePath: `/tmp/${overrides.id}.jsonl`,
     fileName: `${overrides.id}.jsonl`,
@@ -129,6 +131,7 @@ function createDailyUsage(
     Partial<DailyUsageSummary>,
 ): DailyUsageSummary {
   return {
+    provider: overrides.provider ?? "codex",
     date: overrides.date,
     cwd: overrides.cwd,
     filePath: overrides.filePath ?? null,
@@ -220,6 +223,7 @@ const antigravityLastUsage: UsageTotals = {
 };
 const antigravitySession: SessionSummary = {
   ...createSession({
+    provider: "antigravity",
     id: "antigravity-session",
     cwd: "/Users/twlee/projects/gemini-work",
     updatedAt: "2026-03-22T08:38:00.000Z",
@@ -240,6 +244,7 @@ const antigravityOverview: UsageOverview = {
   sessions: [antigravitySession],
   dailyUsage: [
     createDailyUsage({
+      provider: "antigravity",
       date: "2026-03-22",
       cwd: antigravitySession.cwd,
       usage: antigravityUsage,
@@ -249,10 +254,51 @@ const antigravityOverview: UsageOverview = {
   lastTurnTotals: antigravityLastUsage,
 };
 
+const sharedWorkspace = "/Users/twlee/projects/memeplate";
+const sharedCodexSession = createSession({
+  id: "shared-session",
+  cwd: sharedWorkspace,
+  updatedAt: "2026-03-22T08:37:00.000Z",
+  totalUsage: createUsageTotals(3_000),
+});
+const sharedAntigravitySession: SessionSummary = {
+  ...antigravitySession,
+  id: sharedCodexSession.id,
+  cwd: sharedWorkspace,
+  updatedAt: "2026-03-22T08:39:00.000Z",
+  totalUsage: createUsageTotals(3_000),
+};
+const allOverview: UsageOverview = {
+  ...mergeProviderOverviews([
+    {
+      provider: "codex",
+      sessionsDir: overview.sessionsDir,
+      sessions: [sharedCodexSession],
+      dailyUsage: [
+        createDailyUsage({ date: "2026-03-22", cwd: sharedWorkspace, usage: createUsageTotals(3_000) }),
+      ],
+    },
+    {
+      provider: "antigravity",
+      sessionsDir: antigravityOverview.sessionsDir,
+      sessions: [sharedAntigravitySession, antigravitySession],
+      dailyUsage: [
+        createDailyUsage({ date: "2026-03-07", cwd: sharedWorkspace, provider: "antigravity", usage: createUsageTotals(2_000) }),
+        createDailyUsage({ date: "2026-03-22", cwd: sharedWorkspace, provider: "antigravity" }),
+        createDailyUsage({ date: "2026-03-22", cwd: antigravitySession.cwd, provider: "antigravity" }),
+      ],
+    },
+  ], 12),
+  generatedAt: overview.generatedAt,
+};
+
 function mockProviderOverviews() {
-  getProviderOverviewMock.mockImplementation(async (provider: ProviderId) =>
-    provider === "antigravity" ? antigravityOverview : overview,
-  );
+  const overviews: Record<ProviderScope, UsageOverview> = {
+    all: allOverview,
+    codex: overview,
+    antigravity: antigravityOverview,
+  };
+  getProviderOverviewMock.mockImplementation(async (provider: ProviderScope) => overviews[provider]);
 }
 
 function setDocumentVisibilityState(nextState: DocumentVisibilityState) {
@@ -267,6 +313,7 @@ function emitDesktopWindowVisibility(visible: boolean) {
 const desktopSettings: AppSettings = {
   codexRootPath: "/Users/twlee/.codex",
   activeProvider: "codex",
+  trayProvider: "codex",
   antigravityRootPath: "/Users/twlee/.gemini/antigravity-cli",
   themeMode: "light" as const,
   trayMetricMode: "both" as const,
@@ -640,6 +687,89 @@ describe("App workspace scope selection", () => {
     });
   });
 
+  it("combines the dashboard by workspace and period while retaining provider attribution", async () => {
+    mockProviderOverviews();
+    render(<App />);
+
+    const switcher = within(screen.getByRole("group", { name: "Provider" }));
+    expect(switcher.getAllByRole("button").map((button) => button.textContent))
+      .toEqual(["All", "Codex", "Antigravity"]);
+    await screen.findByText("90%");
+    fireEvent.click(switcher.getByRole("button", { name: "All" }));
+
+    expect(await screen.findByText("5h plan limit (Codex)")).toBeVisible();
+    expect(getProviderOverviewMock).toHaveBeenLastCalledWith("all");
+    expect(screen.getByText("Provider: All")).toBeVisible();
+    expectMetric(screen.getByText("5h plan limit (Codex)"), "90%");
+    expectMetric(screen.getByText("Weekly plan limit (Codex)"), "80%");
+    const latestHeader = screen.getByText("Latest session").parentElement!.parentElement!;
+    expect(within(latestHeader).getByText("Antigravity")).toBeVisible();
+    expect(within(latestHeader.parentElement!).getByText("gemini-3.1-pro")).toBeVisible();
+
+    const sharedOption = screen.getByRole("radio", { name: /projects\/memeplate/ });
+    expect(within(sharedOption).getByText(/^2 sessions/)).toBeVisible();
+    fireEvent.click(sharedOption);
+    expect(screen.getByTestId("area-chart").dataset.chart).toContain('"dailyTokens":4000');
+
+    const usage = await openDashboardTab("Usage");
+    const mix = within(usage.getByRole("region", { name: "Provider mix" }));
+    expect(mix.getByText("3,000 tokens · 75.0%")).toBeVisible();
+    expect(mix.getByText("1,000 tokens · 25.0%")).toBeVisible();
+    expect(mix.getByRole("progressbar", { name: "Codex token share", value: { now: 75 } })).toBeVisible();
+    expect(mix.getByRole("progressbar", { name: "Antigravity token share", value: { now: 25 } })).toBeVisible();
+
+    fireEvent.click(usage.getByRole("button", { name: "30D" }));
+    expect(mix.getAllByText("3,000 tokens · 50.0%")).toHaveLength(2);
+
+    const otherOption = screen.getByRole("radio", { name: /projects\/gemini-work/ });
+    fireEvent.click(otherOption);
+    expect(mix.getByText("1,000 tokens · 100.0%")).toBeVisible();
+    expect(mix.getByText("0 tokens · 0.0%")).toBeVisible();
+    expectMetric(screen.getByText("5h plan limit"), "N/A");
+    expectMetric(screen.getByText("Weekly plan limit"), "N/A");
+
+    fireEvent.click(sharedOption);
+    const sessions = await openDashboardTab("Sessions");
+    const antigravityRow = within(sessions.getByRole("row", { name: /gemini-3\.1-pro/ }));
+    const codexRow = within(sessions.getByRole("row", { name: /gpt-5\.4/ }));
+    expect(antigravityRow.getByText("Antigravity")).toBeVisible();
+    expect(antigravityRow.getByRole("cell", { name: "N/A" })).toBeVisible();
+    expect(codexRow.getByText("Codex")).toBeVisible();
+    expect(codexRow.getByRole("cell", { name: "10%" })).toBeVisible();
+  });
+
+  it("switches the compact panel to All and uses the latest rate limits for its workspace scope", async () => {
+    getRuntimeKindMock.mockReturnValue("desktop");
+    window.history.replaceState({}, "", "/?view=panel");
+    mockProviderOverviews();
+    render(<App />);
+
+    await screen.findByText("90%");
+    const switcher = within(screen.getByRole("group", { name: "Provider" }));
+    fireEvent.click(switcher.getByRole("button", { name: "All" }));
+    expect(await screen.findByText("gemini-3.1-pro")).toBeVisible();
+    expect(getProviderOverviewMock).toHaveBeenLastCalledWith("all");
+    expect(switcher.getByRole("button", { name: "All", pressed: true })).toBeVisible();
+    expectMetric(screen.getByText("Today"), "5.0K");
+    expectMetric(screen.getByText("5h left"), "90%");
+    expectMetric(screen.getByText("Week left"), "80%");
+
+    fireEvent.click(screen.getByRole("button", { name: /Workspace scope/ }));
+    const sharedOption = screen.getByRole("option", { name: /projects\/memeplate.*2 sessions/ });
+    fireEvent.click(sharedOption);
+    expectMetric(screen.getByText("Today"), "4.0K");
+    expectMetric(screen.getByText("5h left"), "90%");
+
+    fireEvent.click(screen.getByRole("button", { name: /Workspace scope/ }));
+    fireEvent.click(screen.getByRole("option", { name: /projects\/gemini-work/ }));
+    expectMetric(screen.getByText("Today"), "1.0K");
+    expectMetric(screen.getByText("5h left"), "N/A");
+    expectMetric(screen.getByText("Week left"), "N/A");
+    await waitFor(() => {
+      expect(saveAppSettingsMock).toHaveBeenCalledWith({ ...desktopSettings, activeProvider: "all" });
+    });
+  });
+
   it("discards a Codex response that arrives after switching providers in the browser", async () => {
     mockProviderOverviews();
     let resolveCodex!: (payload: UsageOverview) => void;
@@ -764,6 +894,51 @@ describe("App workspace scope selection", () => {
         trayPresentationMode: "text-only",
       });
     });
+  });
+
+  it.each([
+    { label: "All", trayProvider: "all", trayPresentationMode: "icon-and-text", presentationLabel: "Icon + text" },
+    { label: "Antigravity", trayProvider: "antigravity", trayPresentationMode: "text-only", presentationLabel: "Text only" },
+  ] as const)("saves independent tray preferences for $label", async ({
+    label,
+    trayProvider,
+    trayPresentationMode,
+    presentationLabel,
+  }) => {
+    getRuntimeKindMock.mockReturnValue("desktop");
+    getAppSettingsMock.mockResolvedValue({
+      ...desktopSettings,
+      trayPresentationMode: trayPresentationMode === "text-only" ? "icon-and-text" : "text-only",
+    });
+    render(<App />);
+
+    await screen.findByText("90%");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const settings = within(screen.getByRole("dialog", { name: "Settings" }));
+    const source = within(settings.getByRole("group", { name: "Tray source" }));
+    const metric = within(settings.getByRole("group", { name: "Tray metric" }));
+    const presentation = within(settings.getByRole("group", { name: "Tray presentation" }));
+    expect(metric.getByRole("radio", { name: "Both", checked: true })).toBeEnabled();
+
+    fireEvent.click(source.getByRole("radio", { name: label }));
+    expect(metric.getByRole("radio", { name: "Today", checked: true })).toBeEnabled();
+    for (const name of ["5H", "Weekly", "Both"]) {
+      expect(metric.getByRole("radio", { name })).toBeDisabled();
+    }
+    expect(metric.getByText(/Rate-limit metrics apply to Codex/)).toBeVisible();
+    fireEvent.click(presentation.getByRole("radio", { name: presentationLabel }));
+    fireEvent.click(settings.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => {
+      expect(saveAppSettingsMock).toHaveBeenCalledWith({
+        ...desktopSettings,
+        activeProvider: "codex",
+        trayProvider,
+        trayMetricMode: "today",
+        trayPresentationMode,
+      });
+    });
+    expect(getProviderOverviewMock).toHaveBeenLastCalledWith("codex");
   });
 
   it("routes the panel settings button to dashboard settings and the primary action to the dashboard", async () => {

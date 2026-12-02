@@ -11,6 +11,7 @@ describe("bootstrapDocumentTheme", () => {
       getRuntimeKind: () => "desktop",
       loadDesktopSettings: async () => ({
         activeProvider: "codex",
+        trayProvider: "codex",
         antigravityRootPath: "~/.gemini/antigravity-cli",
         codexRootPath: "/Users/twlee/.codex/sessions",
         themeMode: "light",

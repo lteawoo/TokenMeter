@@ -1,4 +1,5 @@
 export type ProviderId = "codex" | "antigravity";
+export type ProviderScope = "all" | ProviderId;
 
 export type ProviderCapabilities = {
   rateLimits: boolean;
@@ -12,6 +13,10 @@ export const PROVIDER_CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
 
 export function isProviderId(value: string): value is ProviderId {
   return value === "codex" || value === "antigravity";
+}
+
+export function isProviderScope(value: string): value is ProviderScope {
+  return value === "all" || isProviderId(value);
 }
 
 export type UsageTotals = {
@@ -29,6 +34,7 @@ export type RateLimitSnapshot = {
 };
 
 export type SessionSummary = {
+  provider: ProviderId;
   id: string;
   filePath: string;
   fileName: string;
@@ -44,6 +50,7 @@ export type SessionSummary = {
 };
 
 export type DailyUsageSummary = {
+  provider: ProviderId;
   date: string;
   cwd: string | null;
   filePath: string | null;
@@ -52,7 +59,7 @@ export type DailyUsageSummary = {
 };
 
 export type UsageOverview = {
-  provider: ProviderId;
+  provider: ProviderScope;
   capabilities: ProviderCapabilities;
   generatedAt: string;
   sessionsDir: string;

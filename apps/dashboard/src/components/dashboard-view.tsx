@@ -1,4 +1,3 @@
-import { PROVIDER_CAPABILITIES } from "@tokenmeter/core";
 import type { ComponentProps, ReactNode } from "react";
 import {
   Activity,
@@ -51,8 +50,8 @@ import {
   formatCompactTokenNumber,
   formatModelLabel,
   formatNumber,
+  formatPercent,
   formatRateLimitRemainingPercent,
-  formatRateLimitUsedPercent,
   formatSharePercent,
   formatShortDateKey,
   formatTime,
@@ -206,6 +205,7 @@ export function DashboardView({
   const {
     filteredSessions,
     latest,
+    latestRateLimitSession,
     dailyChartData,
     todayUsage,
     sevenDayTotal,
@@ -221,10 +221,15 @@ export function DashboardView({
     usagePeriodAverage,
     usagePeakDay,
     workspaceUsageRanking,
+    providerUsageRanking,
   } = usageMetrics;
   const { activeProvider } = providerSwitcher;
   const providerLabel = getProviderLabel(activeProvider);
-  const capabilities = overview?.capabilities ?? PROVIDER_CAPABILITIES[activeProvider];
+  const supportsRateLimits = overview?.capabilities.rateLimits ?? activeProvider === "codex";
+  const isAll = overview?.provider === "all";
+  const rateLimitSuffix = isAll && (latestRateLimitSession?.primaryRateLimit || latestRateLimitSession?.secondaryRateLimit)
+    ? " (Codex)"
+    : "";
 
   return (
     <TooltipProvider delayDuration={120}>
@@ -278,7 +283,7 @@ export function DashboardView({
                     </div>
                   </div>
                   <p className="max-w-2xl text-sm leading-7 text-muted-foreground md:text-base">
-                    {capabilities.rateLimits
+                    {supportsRateLimits
                       ? `Monitor local ${providerLabel} activity, including session usage, plan-limit headroom, and token flow across your workspaces.`
                       : `Monitor local ${providerLabel} sessions and token flow across your workspaces.`}
                   </p>
@@ -311,12 +316,11 @@ export function DashboardView({
                     </div>
                     <div>
                       <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                        5h plan limit
+                        5h plan limit{rateLimitSuffix}
                       </p>
                       <p className="font-mono text-xl font-semibold">
                         {formatRateLimitRemainingPercent(
-                          capabilities,
-                          latest?.primaryRateLimit?.usedPercent,
+                          latestRateLimitSession?.primaryRateLimit?.usedPercent,
                         )}
                       </p>
                     </div>
@@ -329,12 +333,11 @@ export function DashboardView({
                     </div>
                     <div>
                       <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                        Weekly plan limit
+                        Weekly plan limit{rateLimitSuffix}
                       </p>
                       <p className="font-mono text-xl font-semibold">
                         {formatRateLimitRemainingPercent(
-                          capabilities,
-                          latest?.secondaryRateLimit?.usedPercent,
+                          latestRateLimitSession?.secondaryRateLimit?.usedPercent,
                         )}
                       </p>
                     </div>
@@ -567,15 +570,18 @@ export function DashboardView({
                         Highest signal details from the most recent run.
                       </CardDescription>
                     </div>
-                    <Badge
-                      className={
-                        latest?.status === "active"
-                          ? "bg-accent text-accent-foreground hover:bg-accent"
-                          : "bg-secondary text-secondary-foreground"
-                      }
-                    >
-                      {latest?.status ?? "none"}
-                    </Badge>
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      {isAll && latest ? <Badge variant="outline">{getProviderLabel(latest.provider)}</Badge> : null}
+                      <Badge
+                        className={
+                          latest?.status === "active"
+                            ? "bg-accent text-accent-foreground hover:bg-accent"
+                            : "bg-secondary text-secondary-foreground"
+                        }
+                      >
+                        {latest?.status ?? "none"}
+                      </Badge>
+                    </div>
                   </CardHeader>
                   <CardContent>
                     {latest ? (
@@ -665,6 +671,42 @@ export function DashboardView({
                   ))}
                 </CardContent>
               </Card>
+
+              {isAll ? (
+                <Card aria-labelledby="provider-mix-title" className="border-border/70 bg-card/80 backdrop-blur" role="region">
+                  <CardHeader>
+                    <CardTitle className="font-mono text-xl" id="provider-mix-title">Provider mix</CardTitle>
+                  </CardHeader>
+                  <CardContent className="grid gap-4 sm:grid-cols-2">
+                    {providerUsageRanking.map(({ provider, label, usage }) => {
+                      const share = usagePeriodTotals.totalTokens > 0
+                        ? (usage.totalTokens / usagePeriodTotals.totalTokens) * 100
+                        : 0;
+                      return (
+                        <div className="grid gap-2 rounded-2xl border border-border/70 bg-secondary/35 px-4 py-3" key={provider}>
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="font-medium">{label}</span>
+                            <span className="text-right font-mono text-sm">
+                              {formatNumber(usage.totalTokens)} tokens · {formatSharePercent(share)}
+                            </span>
+                          </div>
+                          <div
+                            aria-label={`${label} token share`}
+                            aria-valuenow={share}
+                            className="h-1.5 overflow-hidden rounded-full bg-background/70"
+                            role="progressbar"
+                          >
+                            <div
+                              className={`h-full rounded-full ${provider === "codex" ? "bg-[var(--chart-1)]" : "bg-[var(--chart-2)]"}`}
+                              style={{ width: `${share}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </CardContent>
+                </Card>
+              ) : null}
 
               <section className="grid gap-4 xl:grid-cols-[1.55fr_1fr]">
                 <Card className="border-border/70 bg-card/80 backdrop-blur">
@@ -913,7 +955,7 @@ export function DashboardView({
                       Session ledger
                     </CardTitle>
                     <CardDescription>
-                      {capabilities.rateLimits
+                      {supportsRateLimits
                         ? `Recent ${providerLabel} sessions with model, status, token usage, and rate-limit load.`
                         : `Recent ${providerLabel} sessions with model, status, and token usage.`}
                     </CardDescription>
@@ -940,7 +982,7 @@ export function DashboardView({
                     <TableBody>
                       {filteredSessions.length ? (
                         filteredSessions.map((session) => (
-                          <TableRow key={session.id}>
+                          <TableRow key={`${session.provider}:${session.id}`}>
                             <TableCell className="max-w-[18rem]">
                               <Tooltip>
                                 <TooltipTrigger asChild>
@@ -959,7 +1001,10 @@ export function DashboardView({
                               </Tooltip>
                             </TableCell>
                             <TableCell className="font-mono">
-                              {formatModelLabel(session)}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {formatModelLabel(session)}
+                                {isAll ? <Badge variant="outline">{getProviderLabel(session.provider)}</Badge> : null}
+                              </div>
                             </TableCell>
                             <TableCell>
                               <Badge
@@ -979,7 +1024,7 @@ export function DashboardView({
                               {formatNumber(session.totalUsage?.totalTokens)}
                             </TableCell>
                             <TableCell className="text-right font-mono">
-                              {formatRateLimitUsedPercent(capabilities, session.primaryRateLimit?.usedPercent)}
+                              {session.primaryRateLimit ? formatPercent(session.primaryRateLimit.usedPercent) : "N/A"}
                             </TableCell>
                           </TableRow>
                         ))

@@ -29,7 +29,7 @@ This starts:
 - Vite on `http://localhost:5173`
 - The local API on `http://localhost:3001`
 
-The browser preview loads the selected provider from `/api/providers/:provider/overview`.
+The browser preview loads the selected scope from `/api/providers/:provider/overview`, which accepts `all`, `codex`, or `antigravity`.
 Use `TOKENMETER_CODEX_ROOT` for a Codex sessions directory and
 `TOKENMETER_ANTIGRAVITY_ROOT` for an Antigravity data directory. For example:
 
@@ -68,8 +68,9 @@ Desktop settings are available from both the dashboard and the compact panel. Th
 
 - Codex and Antigravity root paths for desktop overview loading
 - Theme mode (`system`, `dark`, or `light`)
-- Codex menu bar metric mode (`5H`, `Weekly`, or `Both`). Antigravity shows the current local day’s token total.
-- Menu bar presentation (`Icon + text` or `Text only`)
+- Tray source (`All`, `Codex`, or `Antigravity`), independent of the dashboard and compact panel selection
+- Tray metric (`5H`, `Weekly`, `Both`, or `Today`) for Codex. All and Antigravity show the current local day’s token total.
+- Tray presentation (`Icon + text` or `Text only`). Each source has its own monochrome menu bar icon.
 
 Build the desktop app with:
 
@@ -96,11 +97,11 @@ The first desktop milestone covers:
 
 - Native Tauri window shell
 - Codex and Antigravity overview cards, charts, and session ledger
+- All combines token usage by workspace and local date, shows each provider’s share for the selected period, and labels Codex rate limits and each session’s provider.
 - Web and desktop data-source parity for the current dashboard contract
 
 Deferred follow-up work:
 
 - Auto-launch and background startup
 - Live filesystem watching instead of refresh-driven loading
-- Additional providers such as Claude Code or Gemini CLI
 - Packaging, signing, and release polish

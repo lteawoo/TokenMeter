@@ -1,4 +1,10 @@
-import type { DailyUsageSummary, SessionSummary, UsageTotals } from "./models.js";
+import type {
+  DailyUsageSummary,
+  ProviderId,
+  SessionSummary,
+  UsageOverview,
+  UsageTotals,
+} from "./models.js";
 
 export const ZERO_USAGE: UsageTotals = {
   inputTokens: 0,
@@ -22,20 +28,21 @@ export function formatLocalDateKey(value: Date) {
   return `${year}-${month}-${day}`;
 }
 
-function dailyUsageKey(date: string, cwd: string | null, filePath: string) {
-  return `${date}\u0000${cwd ?? filePath}`;
+function dailyUsageKey(record: Pick<DailyUsageSummary, "date" | "cwd" | "filePath" | "provider">) {
+  return JSON.stringify([record.date, record.cwd, record.cwd === null ? record.filePath : null, record.provider]);
 }
 
 export function addDailyUsage(
   dailyUsageByKey: Map<string, DailyUsageSummary>,
   options: {
+    provider: ProviderId;
     date: string;
     cwd: string | null;
     filePath: string;
     usage: UsageTotals;
   },
 ) {
-  const key = dailyUsageKey(options.date, options.cwd, options.filePath);
+  const key = dailyUsageKey(options);
   const existing = dailyUsageByKey.get(key);
 
   if (existing) {
@@ -44,6 +51,7 @@ export function addDailyUsage(
   }
 
   dailyUsageByKey.set(key, {
+    provider: options.provider,
     date: options.date,
     cwd: options.cwd,
     filePath: options.cwd ? null : options.filePath,
@@ -71,7 +79,7 @@ export function aggregateDailyUsage(records: DailyUsageSummary[]): DailyUsageSum
   const dailyUsageByKey = new Map<string, DailyUsageSummary>();
 
   records.forEach((record) => {
-    const key = dailyUsageKey(record.date, record.cwd, record.filePath ?? "");
+    const key = dailyUsageKey(record);
     const existing = dailyUsageByKey.get(key);
 
     if (existing) {
@@ -114,5 +122,31 @@ export function summariseUsageSessions(
       (acc, session) => addUsage(acc, session.lastUsage),
       ZERO_USAGE,
     ),
+  };
+}
+
+export function mergeProviderOverviews(
+  overviews: Array<{
+    provider: ProviderId;
+    sessionsDir: string;
+    sessions: SessionSummary[];
+    dailyUsage: DailyUsageSummary[];
+  }>,
+  limit: number,
+): UsageOverview {
+  const sessions = overviews.flatMap((overview) => overview.sessions)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+    .slice(0, limit);
+  const dailyUsage = aggregateDailyUsage(overviews.flatMap((overview) => overview.dailyUsage));
+
+  return {
+    provider: "all",
+    capabilities: {
+      rateLimits: sessions.some((session) => session.primaryRateLimit || session.secondaryRateLimit),
+      reasoningTokens: true,
+    },
+    generatedAt: new Date().toISOString(),
+    sessionsDir: overviews.map((overview) => overview.sessionsDir).join(", "),
+    ...summariseUsageSessions(sessions, dailyUsage),
   };
 }

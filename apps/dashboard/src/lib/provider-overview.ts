@@ -1,4 +1,4 @@
-import type { ProviderId, UsageOverview } from "@tokenmeter/core";
+import type { ProviderScope, UsageOverview } from "@tokenmeter/core";
 import type { AppSettings } from "@/lib/app-settings";
 import type { AppUpdateState } from "@/lib/app-updates";
 
@@ -50,7 +50,7 @@ async function getDesktopInvoke() {
   return invoke;
 }
 
-export async function getProviderOverview(provider: ProviderId, limit = DEFAULT_LIMIT) {
+export async function getProviderOverview(provider: ProviderScope, limit = DEFAULT_LIMIT) {
   if (isDesktopRuntime()) {
     return invokeDesktop<UsageOverview>("get_provider_overview", { provider, limit });
   }

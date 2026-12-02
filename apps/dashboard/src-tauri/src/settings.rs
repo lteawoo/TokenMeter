@@ -6,9 +6,12 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::providers::{resolve_antigravity_brain_dir, ProviderId};
+use crate::providers::{resolve_antigravity_brain_dir, ProviderScope};
 
 const SETTINGS_FILE_NAME: &str = "settings.json";
+
+#[cfg(test)]
+pub(crate) static SETTINGS_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
@@ -30,6 +33,7 @@ pub enum TrayMetricMode {
     FiveHour,
     Weekly,
     Both,
+    Today,
 }
 
 impl Default for TrayMetricMode {
@@ -47,7 +51,7 @@ pub enum TrayPresentationMode {
 
 impl Default for TrayPresentationMode {
     fn default() -> Self {
-        Self::TextOnly
+        Self::IconAndText
     }
 }
 
@@ -57,7 +61,9 @@ pub struct AppSettings {
     #[serde(default = "default_codex_root_path_string")]
     pub codex_root_path: String,
     #[serde(default)]
-    pub active_provider: ProviderId,
+    pub active_provider: ProviderScope,
+    #[serde(default)]
+    pub tray_provider: ProviderScope,
     #[serde(default = "default_antigravity_root_path_string")]
     pub antigravity_root_path: String,
     #[serde(default)]
@@ -72,7 +78,8 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             codex_root_path: default_codex_root_path_string(),
-            active_provider: ProviderId::default(),
+            active_provider: ProviderScope::default(),
+            tray_provider: ProviderScope::default(),
             antigravity_root_path: default_antigravity_root_path_string(),
             theme_mode: ThemeMode::default(),
             tray_metric_mode: TrayMetricMode::default(),
@@ -186,7 +193,7 @@ fn retain_inactive_root(value: &str, default: fn() -> String) -> String {
 fn sanitize_loaded_settings(settings: AppSettings) -> AppSettings {
     let codex_root_path =
         validate_codex_root_path(&settings.codex_root_path).unwrap_or_else(|_| {
-            if settings.active_provider == ProviderId::Codex {
+            if settings.active_provider == ProviderScope::Codex {
                 default_codex_root_path_string()
             } else {
                 retain_inactive_root(&settings.codex_root_path, default_codex_root_path_string)
@@ -194,7 +201,7 @@ fn sanitize_loaded_settings(settings: AppSettings) -> AppSettings {
         });
     let antigravity_root_path = validate_antigravity_root_path(&settings.antigravity_root_path)
         .unwrap_or_else(|_| {
-            if settings.active_provider == ProviderId::Antigravity {
+            if settings.active_provider == ProviderScope::Antigravity {
                 default_antigravity_root_path_string()
             } else {
                 retain_inactive_root(
@@ -207,23 +214,32 @@ fn sanitize_loaded_settings(settings: AppSettings) -> AppSettings {
     AppSettings {
         codex_root_path,
         antigravity_root_path,
-        tray_presentation_mode: TrayPresentationMode::TextOnly,
         ..settings
     }
 }
 
-fn normalize_settings_for_save(mut settings: AppSettings) -> Result<AppSettings, String> {
-    // Reject an invalid active root before applying the load-time defaults.
-    match settings.active_provider {
-        ProviderId::Codex => {
-            settings.codex_root_path = validate_codex_root_path(&settings.codex_root_path)?;
-        }
-        ProviderId::Antigravity => {
-            settings.antigravity_root_path =
-                validate_antigravity_root_path(&settings.antigravity_root_path)?;
+fn normalize_settings_for_save(settings: AppSettings) -> Result<AppSettings, String> {
+    let codex_root = validate_codex_root_path(&settings.codex_root_path);
+    let antigravity_root = validate_antigravity_root_path(&settings.antigravity_root_path);
+    for scope in [settings.active_provider, settings.tray_provider] {
+        match scope {
+            ProviderScope::Codex => { codex_root.as_ref()?; }
+            ProviderScope::Antigravity => { antigravity_root.as_ref()?; }
+            ProviderScope::All if codex_root.is_err() && antigravity_root.is_err() => {
+                return Err("All requires a valid Codex or Antigravity root path.".to_string());
+            }
+            ProviderScope::All => {}
         }
     }
-    Ok(sanitize_loaded_settings(settings))
+    Ok(AppSettings {
+        codex_root_path: codex_root.unwrap_or_else(|_| {
+            retain_inactive_root(&settings.codex_root_path, default_codex_root_path_string)
+        }),
+        antigravity_root_path: antigravity_root.unwrap_or_else(|_| {
+            retain_inactive_root(&settings.antigravity_root_path, default_antigravity_root_path_string)
+        }),
+        ..settings
+    })
 }
 
 fn load_settings_from_path(path: &Path) -> Result<AppSettings, String> {
@@ -326,6 +342,7 @@ mod tests {
 
     #[test]
     fn load_settings_falls_back_to_default_root_when_saved_root_is_invalid() {
+        let _env_lock = super::SETTINGS_ENV_LOCK.lock().unwrap();
         let settings_file = unique_temp_dir("fallback").join("settings.json");
         let invalid = AppSettings {
             codex_root_path: "/definitely/invalid/tokenmeter/root".into(),
@@ -343,6 +360,7 @@ mod tests {
 
     #[test]
     fn legacy_settings_get_codex_provider_and_default_antigravity_root() {
+        let _env_lock = super::SETTINGS_ENV_LOCK.lock().unwrap();
         let settings_file = unique_temp_dir("legacy-settings").join("settings.json");
         let codex_root = unique_temp_dir("legacy-codex");
         fs::create_dir(codex_root.join("sessions")).unwrap();
@@ -353,7 +371,9 @@ mod tests {
         .unwrap();
 
         let loaded = load_settings_from_path(&settings_file).unwrap();
-        assert_eq!(loaded.active_provider, super::ProviderId::Codex);
+        assert_eq!(loaded.active_provider, super::ProviderScope::Codex);
+        assert_eq!(loaded.tray_provider, super::ProviderScope::Codex);
+        assert_eq!(loaded.tray_presentation_mode, TrayPresentationMode::IconAndText);
         assert_eq!(
             loaded.antigravity_root_path,
             super::default_antigravity_root_path_string()
@@ -363,17 +383,25 @@ mod tests {
             codex_root.canonicalize().unwrap().display().to_string()
         );
         assert_eq!(loaded.theme_mode, ThemeMode::Light);
+
+        fs::write(&settings_file, r#"{"activeProvider":"antigravity","trayPresentationMode":"text-only"}"#)
+            .unwrap();
+        let loaded = load_settings_from_path(&settings_file).unwrap();
+        assert_eq!(loaded.active_provider, super::ProviderScope::Antigravity);
+        assert_eq!(loaded.tray_provider, super::ProviderScope::Codex);
+        assert_eq!(loaded.tray_presentation_mode, TrayPresentationMode::TextOnly);
     }
 
     #[test]
-    fn save_validates_only_the_active_root_and_keeps_inactive_paths() {
+    fn save_validates_selected_roots_and_keeps_inactive_paths() {
         let root = unique_temp_dir("antigravity-root");
         let brain = root.join("brain");
         fs::create_dir(&brain).unwrap();
 
         for path in [&root, &brain] {
             let settings = AppSettings {
-                active_provider: super::ProviderId::Antigravity,
+                active_provider: super::ProviderScope::Antigravity,
+                tray_provider: super::ProviderScope::All,
                 codex_root_path: "  /missing/codex  ".into(),
                 antigravity_root_path: path.display().to_string(),
                 ..AppSettings::default()
@@ -385,7 +413,7 @@ mod tests {
                 path.canonicalize().unwrap().display().to_string()
             );
             assert!(super::normalize_settings_for_save(AppSettings {
-                active_provider: super::ProviderId::Codex,
+                active_provider: super::ProviderScope::Codex,
                 ..settings
             })
             .is_err());
@@ -401,9 +429,37 @@ mod tests {
         .unwrap();
         assert_eq!(normalized.antigravity_root_path, "/missing/antigravity");
         assert!(super::normalize_settings_for_save(AppSettings {
-            active_provider: super::ProviderId::Antigravity,
+            active_provider: super::ProviderScope::Antigravity,
+            ..normalized.clone()
+        })
+        .is_err());
+        assert!(super::normalize_settings_for_save(AppSettings {
+            tray_provider: super::ProviderScope::Antigravity,
             ..normalized
         })
         .is_err());
+    }
+
+    #[test]
+    fn all_accepts_either_valid_root_and_rejects_two_invalid_roots() {
+        let root = unique_temp_dir("all-roots");
+        assert!(super::normalize_settings_for_save(AppSettings {
+            active_provider: super::ProviderScope::All,
+            tray_provider: super::ProviderScope::All,
+            codex_root_path: root.join("missing").display().to_string(),
+            antigravity_root_path: root.display().to_string(),
+            ..AppSettings::default()
+        }).is_err());
+        fs::create_dir(root.join("brain")).unwrap();
+        let settings = AppSettings {
+            active_provider: super::ProviderScope::All,
+            tray_provider: super::ProviderScope::All,
+            codex_root_path: root.join("missing").display().to_string(),
+            antigravity_root_path: root.display().to_string(),
+            tray_metric_mode: TrayMetricMode::Today,
+            ..AppSettings::default()
+        };
+        assert!(super::normalize_settings_for_save(settings).is_ok());
+        fs::remove_dir_all(root).unwrap();
     }
 }

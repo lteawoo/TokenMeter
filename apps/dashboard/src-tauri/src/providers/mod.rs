@@ -5,19 +5,27 @@ pub(crate) use antigravity::resolve_antigravity_brain_dir;
 
 use std::{collections::BTreeMap, fs, time::UNIX_EPOCH};
 
-use chrono::Local;
+use chrono::{DateTime, Local, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime};
 
-use crate::settings::{self, AppSettings, TrayMetricMode};
+use crate::settings::{self, AppSettings, TrayMetricMode, TrayPresentationMode};
 
 const DEFAULT_LIMIT: usize = 12;
 const MIN_LIMIT: usize = 1;
 const MAX_LIMIT: usize = 25;
 
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProviderId {
+    Codex,
+    Antigravity,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum ProviderScope {
+    All,
     #[default]
     Codex,
     Antigravity,
@@ -61,6 +69,7 @@ pub struct RateLimitSnapshot {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
+    provider: ProviderId,
     id: String,
     file_path: String,
     file_name: String,
@@ -78,6 +87,7 @@ pub struct SessionSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DailyUsageSummary {
+    provider: ProviderId,
     date: String,
     cwd: Option<String>,
     file_path: Option<String>,
@@ -88,7 +98,7 @@ pub struct DailyUsageSummary {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UsageOverview {
-    provider: ProviderId,
+    provider: ProviderScope,
     capabilities: ProviderCapabilities,
     generated_at: String,
     sessions_dir: String,
@@ -102,36 +112,105 @@ pub struct UsageOverview {
 pub(crate) fn get_provider_overview<R: Runtime>(
     app: &AppHandle<R>,
     settings: &AppSettings,
-    provider: ProviderId,
+    provider: ProviderScope,
     limit: usize,
 ) -> Result<UsageOverview, String> {
     match provider {
-        ProviderId::Codex => {
+        ProviderScope::All => {
+            let mut overviews = Vec::new();
+            if let Ok(root) = settings::expand_home_path(settings.codex_root_path.trim()) {
+                let sessions_dir = settings::resolve_codex_sessions_dir(&root);
+                if root.is_dir() && sessions_dir.is_dir() {
+                    overviews.push(codex::get_overview(app, &sessions_dir, limit)?);
+                }
+            }
+            if let Ok(root) = settings::expand_home_path(settings.antigravity_root_path.trim()) {
+                if root.is_dir() && resolve_antigravity_brain_dir(&root).is_dir() {
+                    overviews.push(antigravity::get_overview(app, &root, limit));
+                }
+            }
+            Ok(merge_provider_overviews(overviews, limit))
+        }
+        ProviderScope::Codex => {
             let root = settings::expand_home_path(&settings.codex_root_path)?;
             codex::get_overview(app, &settings::resolve_codex_sessions_dir(&root), limit)
         }
-        ProviderId::Antigravity => {
+        ProviderScope::Antigravity => {
             let root = settings::expand_home_path(&settings.antigravity_root_path)?;
             Ok(antigravity::get_overview(app, &root, limit))
         }
     }
 }
 
+fn merge_provider_overviews(overviews: Vec<UsageOverview>, limit: usize) -> UsageOverview {
+    let mut sessions = Vec::new();
+    let mut daily_usage = BTreeMap::new();
+    let mut sessions_dirs = Vec::new();
+
+    for overview in overviews {
+        sessions_dirs.push(overview.sessions_dir);
+        sessions.extend(overview.sessions);
+        for record in overview.daily_usage {
+            add_daily_usage_record(&mut daily_usage, &record);
+        }
+    }
+
+    sessions.sort_by_cached_key(|session| {
+        std::cmp::Reverse(DateTime::parse_from_rfc3339(&session.updated_at).ok())
+    });
+    sessions.truncate(limit);
+
+    let mut totals = UsageTotals::default();
+    let mut last_turn_totals = UsageTotals::default();
+    for session in &sessions {
+        add_usage(&mut totals, &session.total_usage);
+        add_usage(&mut last_turn_totals, &session.last_usage);
+    }
+
+    UsageOverview {
+        provider: ProviderScope::All,
+        capabilities: ProviderCapabilities {
+            rate_limits: sessions.iter().any(|session| {
+                session.primary_rate_limit.is_some() || session.secondary_rate_limit.is_some()
+            }),
+            reasoning_tokens: true,
+        },
+        generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+        sessions_dir: sessions_dirs.join(", "),
+        latest_session: sessions.first().cloned(),
+        sessions,
+        daily_usage: daily_usage.into_values().collect(),
+        totals,
+        last_turn_totals,
+    }
+}
+
 pub(crate) fn format_tray_status(
     overview: &UsageOverview,
     tray_metric_mode: TrayMetricMode,
+    tray_presentation_mode: TrayPresentationMode,
 ) -> Option<String> {
-    match overview.provider {
-        ProviderId::Codex => format_codex_tray_status(overview, tray_metric_mode),
-        ProviderId::Antigravity => {
-            let today = Local::now().format("%Y-%m-%d").to_string();
-            let total = overview
-                .daily_usage
-                .iter()
-                .filter(|record| record.date == today)
-                .map(|record| record.usage.total_tokens)
-                .sum();
-            Some(format!("AGY {}", compact_tokens(total)))
+    if overview.provider == ProviderScope::Codex && tray_metric_mode != TrayMetricMode::Today {
+        return format_codex_tray_status(overview, tray_metric_mode);
+    }
+
+    let today = Local::now().format("%Y-%m-%d").to_string();
+    let total = overview
+        .daily_usage
+        .iter()
+        .filter(|record| record.date == today)
+        .map(|record| record.usage.total_tokens)
+        .sum();
+    let compact = compact_tokens(total);
+    match tray_presentation_mode {
+        TrayPresentationMode::IconAndText => Some(compact),
+        TrayPresentationMode::TextOnly => {
+            let prefix = match overview.provider {
+                ProviderScope::All => "ALL",
+                ProviderScope::Codex => "CDX",
+                ProviderScope::Antigravity => "AGY",
+            };
+            Some(format!("{prefix} {compact}"))
         }
     }
 }
@@ -190,6 +269,7 @@ fn format_codex_tray_status(
 
             (!parts.is_empty()).then(|| parts.join(" "))
         }
+        TrayMetricMode::Today => None,
     }
 }
 
@@ -218,21 +298,31 @@ fn add_usage_value(left: &mut UsageTotals, right: &UsageTotals) {
     left.total_tokens += right.total_tokens;
 }
 
-fn daily_usage_key(date: &str, cwd: &Option<String>, file_path: &str) -> (String, String) {
+type DailyUsageKey = (String, Option<String>, Option<String>, ProviderId);
+
+fn daily_usage_key(
+    date: &str,
+    cwd: Option<&str>,
+    file_path: Option<&str>,
+    provider: ProviderId,
+) -> DailyUsageKey {
     (
         date.to_string(),
-        cwd.clone().unwrap_or_else(|| file_path.to_string()),
+        cwd.map(str::to_owned),
+        file_path.filter(|_| cwd.is_none()).map(str::to_owned),
+        provider,
     )
 }
 
 fn add_daily_usage_record(
-    entries: &mut BTreeMap<(String, String), DailyUsageSummary>,
+    entries: &mut BTreeMap<DailyUsageKey, DailyUsageSummary>,
     record: &DailyUsageSummary,
 ) {
     let key = daily_usage_key(
         &record.date,
-        &record.cwd,
-        record.file_path.as_deref().unwrap_or_default(),
+        record.cwd.as_deref(),
+        record.file_path.as_deref(),
+        record.provider,
     );
 
     if let Some(existing) = entries.get_mut(&key) {
@@ -242,4 +332,130 @@ fn add_daily_usage_record(
     }
 
     entries.insert(key, record.clone());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn provider_overview(provider: ProviderId, updated_at: &str, tokens: u64) -> UsageOverview {
+        let date = Local::now().format("%Y-%m-%d").to_string();
+        let usage = UsageTotals {
+            total_tokens: tokens,
+            ..UsageTotals::default()
+        };
+        let session = SessionSummary {
+            provider,
+            id: "session".into(),
+            file_path: "/tmp/session.jsonl".into(),
+            file_name: "session.jsonl".into(),
+            model: None,
+            effort: None,
+            cwd: Some("/tmp/workspace".into()),
+            updated_at: updated_at.into(),
+            total_usage: Some(usage.clone()),
+            last_usage: Some(UsageTotals {
+                total_tokens: 1,
+                ..UsageTotals::default()
+            }),
+            primary_rate_limit: (provider == ProviderId::Codex).then(RateLimitSnapshot::default),
+            secondary_rate_limit: None,
+            status: "idle".into(),
+        };
+        UsageOverview {
+            provider: match provider {
+                ProviderId::Codex => ProviderScope::Codex,
+                ProviderId::Antigravity => ProviderScope::Antigravity,
+            },
+            capabilities: provider.capabilities(),
+            generated_at: updated_at.into(),
+            sessions_dir: "/tmp".into(),
+            latest_session: Some(session.clone()),
+            sessions: vec![session],
+            daily_usage: vec![DailyUsageSummary {
+                provider,
+                date,
+                cwd: Some("/tmp/workspace".into()),
+                file_path: None,
+                session_count: 1,
+                usage,
+            }],
+            totals: UsageTotals::default(),
+            last_turn_totals: UsageTotals::default(),
+        }
+    }
+
+    #[test]
+    fn all_merges_provider_records_and_limits_only_recent_sessions() {
+        let codex = provider_overview(ProviderId::Codex, "2026-05-01T00:30:00Z", 1000);
+        let antigravity =
+            provider_overview(ProviderId::Antigravity, "2026-05-01T00:30:00.500Z", 200);
+        let overview = merge_provider_overviews(vec![codex.clone(), antigravity.clone()], 2);
+
+        assert_eq!(overview.provider, ProviderScope::All);
+        assert_eq!(
+            overview.latest_session.unwrap().provider,
+            ProviderId::Antigravity
+        );
+        assert_eq!(overview.totals.total_tokens, 1200);
+        assert_eq!(overview.last_turn_totals.total_tokens, 2);
+        assert!(overview.capabilities.rate_limits);
+        assert!(overview.capabilities.reasoning_tokens);
+        assert_eq!(overview.daily_usage.len(), 2);
+
+        let limited = merge_provider_overviews(vec![codex, antigravity], 1);
+        assert_eq!(limited.totals.total_tokens, 200);
+        assert_eq!(limited.daily_usage.len(), 2);
+        assert!(!limited.capabilities.rate_limits);
+        assert_eq!(
+            format_tray_status(
+                &limited,
+                TrayMetricMode::Weekly,
+                TrayPresentationMode::TextOnly
+            )
+            .as_deref(),
+            Some("ALL 1.2K")
+        );
+        assert_eq!(
+            format_tray_status(
+                &limited,
+                TrayMetricMode::Today,
+                TrayPresentationMode::IconAndText
+            )
+            .as_deref(),
+            Some("1.2K")
+        );
+    }
+
+    #[test]
+    fn codex_today_uses_presentation_mode() {
+        let mut overview = provider_overview(ProviderId::Codex, "2026-05-01T00:30:00Z", 5050);
+        let mut yesterday = overview.daily_usage[0].clone();
+        yesterday.date = Local::now()
+            .date_naive()
+            .pred_opt()
+            .unwrap()
+            .format("%Y-%m-%d")
+            .to_string();
+        overview.daily_usage.push(yesterday);
+
+        assert_eq!(
+            format_tray_status(
+                &overview,
+                TrayMetricMode::Today,
+                TrayPresentationMode::TextOnly
+            )
+            .as_deref(),
+            Some("CDX 5.1K")
+        );
+        assert_eq!(
+            format_tray_status(
+                &overview,
+                TrayMetricMode::Today,
+                TrayPresentationMode::IconAndText
+            )
+            .as_deref(),
+            Some("5.1K")
+        );
+    }
 }
