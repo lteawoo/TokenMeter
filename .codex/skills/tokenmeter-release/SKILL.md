@@ -78,8 +78,10 @@ cask SHA는 DMG 빌드 후 채운다. 임시 placeholder를 넣었다면 커밋 
 ```bash
 pnpm --filter @tokenmeter/dashboard build
 cargo test --manifest-path apps/dashboard/src-tauri/Cargo.toml
-pnpm --filter @tokenmeter/dashboard tauri:build
+pnpm build:desktop
 ```
+
+빌드 마지막 단계는 해당 버전의 최종 DMG를 읽기 전용으로 마운트하고 내부 앱 번들의 코드 서명과 식별자를 검증한다. 이 단계가 실패하면 배포 전에 서명을 수정한다. ad-hoc 서명으로 배포할 때에는 Apple 공증 여부를 릴리스 노트에 명시한다.
 
 DMG SHA와 번들 메타데이터를 확인한다.
 

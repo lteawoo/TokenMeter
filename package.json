@@ -1,7 +1,7 @@
 {
   "name": "tokenmeter",
   "private": true,
-  "version": "0.4.0",
+  "version": "0.4.1",
   "license": "MIT",
   "packageManager": "pnpm@10.24.0",
   "scripts": {
@@ -9,7 +9,8 @@
     "dev:dashboard": "pnpm --filter @tokenmeter/dashboard dev",
     "dev:server": "pnpm --filter @tokenmeter/server dev",
     "dev:desktop": "concurrently -n server,desktop -c green,blue \"pnpm --filter @tokenmeter/server dev\" \"pnpm --filter @tokenmeter/dashboard tauri:dev\"",
-    "build:desktop": "pnpm --filter @tokenmeter/dashboard tauri:build",
+    "build:desktop": "pnpm --filter @tokenmeter/dashboard tauri:build && pnpm verify:dmg",
+    "verify:dmg": "for dmg in apps/dashboard/src-tauri/target/release/bundle/dmg/TokenMeter_${npm_package_version}_*.dmg; do packaging/macos/verify-dmg.sh \"$dmg\" || exit 1; done",
     "build": "pnpm -r build"
   },
   "devDependencies": {

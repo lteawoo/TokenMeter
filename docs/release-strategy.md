@@ -95,6 +95,10 @@ This has two practical consequences:
 
 ### Verification
 
+`pnpm build:desktop` finishes by mounting each release DMG for the current version and checking the signature of the application inside it. Run `pnpm verify:dmg` to repeat this check. A matching SHA-256 alone also matches an incorrectly packaged application.
+
+The default macOS bundle uses an ad-hoc signature to seal its resources. Public distribution with verified publisher identity requires a Developer ID Application certificate and Apple notarization. Record which signing method was used in the release notes.
+
 Run these checks on a clean machine when possible:
 
 - app installs successfully
