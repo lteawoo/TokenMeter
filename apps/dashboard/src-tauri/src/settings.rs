@@ -10,6 +10,9 @@ use crate::providers::{resolve_antigravity_brain_dir, ProviderScope};
 
 const SETTINGS_FILE_NAME: &str = "settings.json";
 
+#[cfg(test)]
+pub(crate) static SETTINGS_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "kebab-case")]
 pub enum ThemeMode {
@@ -339,6 +342,7 @@ mod tests {
 
     #[test]
     fn load_settings_falls_back_to_default_root_when_saved_root_is_invalid() {
+        let _env_lock = super::SETTINGS_ENV_LOCK.lock().unwrap();
         let settings_file = unique_temp_dir("fallback").join("settings.json");
         let invalid = AppSettings {
             codex_root_path: "/definitely/invalid/tokenmeter/root".into(),
@@ -356,6 +360,7 @@ mod tests {
 
     #[test]
     fn legacy_settings_get_codex_provider_and_default_antigravity_root() {
+        let _env_lock = super::SETTINGS_ENV_LOCK.lock().unwrap();
         let settings_file = unique_temp_dir("legacy-settings").join("settings.json");
         let codex_root = unique_temp_dir("legacy-codex");
         fs::create_dir(codex_root.join("sessions")).unwrap();
