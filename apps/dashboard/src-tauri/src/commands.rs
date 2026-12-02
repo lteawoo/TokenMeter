@@ -1,4 +1,4 @@
-use crate::providers::{self, ProviderId, UsageOverview};
+use crate::providers::{self, ProviderScope, UsageOverview};
 use crate::settings::{self, AppSettings};
 use crate::updates;
 use tauri::{AppHandle, Emitter, Runtime};
@@ -26,7 +26,7 @@ where
 #[tauri::command]
 pub fn get_provider_overview<R: Runtime>(
     app: AppHandle<R>,
-    provider: Option<ProviderId>,
+    provider: Option<ProviderScope>,
     limit: Option<usize>,
 ) -> Result<UsageOverview, String> {
     let settings = settings::load_app_settings(&app).unwrap_or_default();
@@ -87,6 +87,7 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use crate::providers::ProviderScope;
     use super::{finalize_saved_settings, save_app_settings};
     use crate::settings::{self, AppSettings, ThemeMode, TrayMetricMode, TrayPresentationMode};
     use std::{
@@ -194,7 +195,8 @@ mod tests {
             AppSettings {
                 codex_root_path: canonical_codex_root.display().to_string(),
                 theme_mode: ThemeMode::Light,
-                tray_metric_mode: TrayMetricMode::FiveHour,
+                tray_provider: ProviderScope::All,
+                tray_metric_mode: TrayMetricMode::Today,
                 tray_presentation_mode: TrayPresentationMode::IconAndText,
                 ..AppSettings::default()
             },
@@ -206,8 +208,9 @@ mod tests {
             AppSettings {
                 codex_root_path: canonical_codex_root.display().to_string(),
                 theme_mode: ThemeMode::Light,
-                tray_metric_mode: TrayMetricMode::FiveHour,
-                tray_presentation_mode: TrayPresentationMode::TextOnly,
+                tray_provider: ProviderScope::All,
+                tray_metric_mode: TrayMetricMode::Today,
+                tray_presentation_mode: TrayPresentationMode::IconAndText,
                 ..AppSettings::default()
             }
         );

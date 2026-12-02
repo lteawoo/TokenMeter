@@ -3,6 +3,7 @@ use std::{process::Command, thread, time::Duration};
 mod commands;
 mod providers;
 mod settings;
+mod tray_icons;
 mod updates;
 
 use serde::Serialize;
@@ -196,16 +197,21 @@ fn toggle_or_show_main_window_at_tray<R: Runtime>(
 
 pub(crate) fn refresh_tray_from_source<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let app_settings = settings::load_app_settings(app).unwrap_or_default();
-    let status_text = providers::get_provider_overview(
+    let overview = providers::get_provider_overview(
         app,
         &app_settings,
-        app_settings.active_provider,
+        app_settings.tray_provider,
         providers::clamp_limit(None),
     )
-    .ok()
-    .and_then(|overview| providers::format_tray_status(&overview, app_settings.tray_metric_mode));
+    .ok();
 
-    sync_tray_status(app, status_text, app_settings.tray_presentation_mode)
+    sync_tray_status(
+        app,
+        overview.as_ref(),
+        app_settings.tray_provider,
+        app_settings.tray_metric_mode,
+        app_settings.tray_presentation_mode,
+    )
 }
 
 pub(crate) fn open_external_url(url: &str) -> Result<(), String> {
@@ -247,20 +253,24 @@ fn start_tray_refresh_loop<R: Runtime + 'static>(app: AppHandle<R>) {
 
 pub(crate) fn sync_tray_status<R: Runtime>(
     app: &AppHandle<R>,
-    status_text: Option<String>,
+    overview: Option<&providers::UsageOverview>,
+    tray_provider: providers::ProviderScope,
+    tray_metric_mode: settings::TrayMetricMode,
     tray_presentation_mode: settings::TrayPresentationMode,
 ) -> tauri::Result<()> {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return Ok(());
     };
 
+    let status_text = overview.and_then(|overview| {
+        providers::format_tray_status(overview, tray_metric_mode, tray_presentation_mode)
+    });
     let title = tray_title(status_text.as_deref());
     let show_icon = should_show_tray_icon(status_text.as_deref(), tray_presentation_mode);
 
+    tray.set_icon(show_icon.then(|| tray_icons::tray_icon_for_scope(tray_provider)))?;
     if show_icon {
-        tray.set_icon(app.default_window_icon().cloned())?;
-    } else {
-        tray.set_icon(None)?;
+        tray.set_icon_as_template(true)?;
     }
 
     tray.set_title(Some(title))?;

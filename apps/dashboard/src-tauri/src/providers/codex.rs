@@ -12,12 +12,12 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::{
     add_daily_usage_record, add_usage, add_usage_value, daily_usage_key, modified_unix_ms,
-    DailyUsageSummary, ProviderId, RateLimitSnapshot, SessionSummary, UsageOverview, UsageTotals,
+    DailyUsageKey, DailyUsageSummary, ProviderId, ProviderScope, RateLimitSnapshot, SessionSummary, UsageOverview, UsageTotals,
 };
 
 const SESSION_FILE_INDEX_FILE_NAME: &str = "codex-session-file-index.json";
 const SESSION_SUMMARY_CACHE_FILE_NAME: &str = "codex-session-summary-cache.json";
-const SESSION_SUMMARY_CACHE_VERSION: u32 = 4;
+const SESSION_SUMMARY_CACHE_VERSION: u32 = 5;
 const SESSION_FILE_INDEX_VERSION: u32 = 1;
 const PREFERRED_PLAN_LIMIT_ID: &str = "codex";
 const DEFAULT_DAILY_WINDOW_DAYS: i64 = 30;
@@ -364,13 +364,13 @@ fn local_date_from_timestamp(timestamp: Option<&str>, fallback: DateTime<Utc>) -
 }
 
 fn add_session_daily_usage(
-    entries: &mut BTreeMap<(String, String), DailyUsageSummary>,
+    entries: &mut BTreeMap<DailyUsageKey, DailyUsageSummary>,
     date: String,
     cwd: Option<String>,
     file_path: &str,
     usage: UsageTotals,
 ) {
-    let key = daily_usage_key(&date, &cwd, file_path);
+    let key = daily_usage_key(&date, cwd.as_deref(), Some(file_path), ProviderId::Codex);
 
     if let Some(existing) = entries.get_mut(&key) {
         add_usage_value(&mut existing.usage, &usage);
@@ -380,6 +380,7 @@ fn add_session_daily_usage(
     entries.insert(
         key,
         DailyUsageSummary {
+            provider: ProviderId::Codex,
             date,
             cwd: cwd.clone(),
             file_path: cwd.is_none().then(|| file_path.to_string()),
@@ -393,6 +394,7 @@ fn enrich_session_summary(summary: StoredSessionSummary, now: DateTime<Utc>) -> 
     let status = session_status_from_updated_at(&summary.updated_at, now);
 
     SessionSummary {
+        provider: ProviderId::Codex,
         id: summary.id,
         file_path: summary.file_path,
         file_name: summary.file_name,
@@ -412,7 +414,7 @@ fn parse_session_file(path: &Path) -> Result<StoredSessionSummary, String> {
     let mut summary = StoredSessionSummary::empty(path);
     let mut selected_rate_limit_id: Option<String> = None;
     let mut previous_total_usage: Option<UsageTotals> = None;
-    let mut daily_usage_entries: BTreeMap<(String, String), DailyUsageSummary> = BTreeMap::new();
+    let mut daily_usage_entries: BTreeMap<DailyUsageKey, DailyUsageSummary> = BTreeMap::new();
     let metadata = fs::metadata(path).map_err(|err| err.to_string())?;
     let modified = metadata.modified().map_err(|err| err.to_string())?;
     let fallback_updated_at = DateTime::<Utc>::from(modified);
@@ -600,7 +602,7 @@ fn retained_cache_entries(
 
 fn empty_overview(sessions_dir: &Path, generated_at: String) -> UsageOverview {
     UsageOverview {
-        provider: ProviderId::Codex,
+        provider: ProviderScope::Codex,
         capabilities: ProviderId::Codex.capabilities(),
         generated_at,
         sessions_dir: sessions_dir.display().to_string(),
@@ -677,7 +679,7 @@ fn get_codex_overview_from_sessions_dir(
     let mut entries_by_path = retained_cache_entries(entries_by_path, &discovered_paths);
 
     let mut sessions = Vec::new();
-    let mut daily_usage_entries: BTreeMap<(String, String), DailyUsageSummary> = BTreeMap::new();
+    let mut daily_usage_entries: BTreeMap<DailyUsageKey, DailyUsageSummary> = BTreeMap::new();
 
     for (index, snapshot) in snapshots.iter().enumerate() {
         if !should_parse_snapshot_for_overview(index, snapshot, limit, daily_window_start_unix_ms) {
@@ -746,7 +748,7 @@ fn get_codex_overview_from_sessions_dir(
     }
 
     Ok(UsageOverview {
-        provider: ProviderId::Codex,
+        provider: ProviderScope::Codex,
         capabilities: ProviderId::Codex.capabilities(),
         generated_at,
         sessions_dir: sessions_dir.display().to_string(),
@@ -796,7 +798,7 @@ mod tests {
         recursive_session_tree_inventory, retained_cache_entries, save_session_file_index,
         save_session_summary_cache, session_file_index_from_inventory, session_file_index_is_valid,
         session_file_snapshots_from_index, should_parse_snapshot_for_overview,
-        CachedSessionSummary, ProviderId, RateLimitSnapshot, SessionFileSnapshot, SessionSummary,
+        CachedSessionSummary, ProviderId, ProviderScope, RateLimitSnapshot, SessionFileSnapshot, SessionSummary,
         StoredSessionSummary, UsageOverview, UsageTotals, SESSION_FILE_INDEX_VERSION,
         SESSION_SUMMARY_CACHE_VERSION,
     };
@@ -849,7 +851,7 @@ mod tests {
 
     fn overview_with_session(session: SessionSummary) -> UsageOverview {
         UsageOverview {
-            provider: ProviderId::Codex,
+            provider: ProviderScope::Codex,
             capabilities: ProviderId::Codex.capabilities(),
             generated_at: "2026-03-23T00:00:00Z".into(),
             sessions_dir: "/tmp".into(),
@@ -912,15 +914,15 @@ mod tests {
         let overview = overview_with_session(session_with_rates(10.4, 20.2));
 
         assert_eq!(
-            format_tray_status(&overview, settings::TrayMetricMode::FiveHour),
+            format_tray_status(&overview, settings::TrayMetricMode::FiveHour, settings::TrayPresentationMode::TextOnly),
             Some("5H 90".into()),
         );
         assert_eq!(
-            format_tray_status(&overview, settings::TrayMetricMode::Weekly),
+            format_tray_status(&overview, settings::TrayMetricMode::Weekly, settings::TrayPresentationMode::TextOnly),
             Some("W 80".into()),
         );
         assert_eq!(
-            format_tray_status(&overview, settings::TrayMetricMode::Both),
+            format_tray_status(&overview, settings::TrayMetricMode::Both, settings::TrayPresentationMode::TextOnly),
             Some("5H 90 W 80".into()),
         );
     }
@@ -928,7 +930,7 @@ mod tests {
     #[test]
     fn format_tray_status_returns_none_without_latest_session() {
         let overview = UsageOverview {
-            provider: ProviderId::Codex,
+            provider: ProviderScope::Codex,
             capabilities: ProviderId::Codex.capabilities(),
             generated_at: "2026-03-23T00:00:00Z".into(),
             sessions_dir: "/tmp".into(),
@@ -940,7 +942,7 @@ mod tests {
         };
 
         assert_eq!(
-            format_tray_status(&overview, settings::TrayMetricMode::Both),
+            format_tray_status(&overview, settings::TrayMetricMode::Both, settings::TrayPresentationMode::TextOnly),
             None,
         );
     }
