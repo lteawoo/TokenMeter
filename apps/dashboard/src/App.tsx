@@ -174,16 +174,6 @@ function getDateKeyFromIso(value: string | null | undefined) {
   return formatDateKey(Number.isNaN(parsed.getTime()) ? new Date() : parsed);
 }
 
-function getLastSevenDateKeys(todayKey: string) {
-  const today = new Date(`${todayKey}T00:00:00`);
-
-  return Array.from({ length: 7 }, (_, index) => {
-    const date = new Date(today);
-    date.setDate(today.getDate() - (6 - index));
-    return formatDateKey(date);
-  });
-}
-
 function getDateWindowKeys(todayKey: string, dayCount: number) {
   const today = new Date(`${todayKey}T00:00:00`);
 
@@ -540,29 +530,17 @@ function filterDailyUsageByPeriod(
   );
 }
 
-function aggregateDailyUsageByDate(
-  records: DailyUsageSummary[],
-  todayKey: string,
-) {
-  const usageByDate = new Map<string, CodexOverview["totals"]>();
-
-  records.forEach((record) => {
-    usageByDate.set(
-      record.date,
-      addUsageTotals(usageByDate.get(record.date) ?? ZERO_USAGE_TOTALS, record.usage),
-    );
-  });
-
-  return getLastSevenDateKeys(todayKey).map((date) => ({
-    date,
-    label: formatShortDateKey(date),
-    dailyTokens: usageByDate.get(date)?.totalTokens ?? 0,
-    totalTokens: usageByDate.get(date)?.totalTokens ?? 0,
-    inputTokens: usageByDate.get(date)?.inputTokens ?? 0,
-    cachedInputTokens: usageByDate.get(date)?.cachedInputTokens ?? 0,
-    outputTokens: usageByDate.get(date)?.outputTokens ?? 0,
-    reasoningOutputTokens: usageByDate.get(date)?.reasoningOutputTokens ?? 0,
-  }));
+function createEmptyDailyUsagePoint(todayKey: string) {
+  return {
+    date: todayKey,
+    label: formatShortDateKey(todayKey),
+    dailyTokens: 0,
+    totalTokens: 0,
+    inputTokens: 0,
+    cachedInputTokens: 0,
+    outputTokens: 0,
+    reasoningOutputTokens: 0,
+  };
 }
 
 function aggregateDailyUsageForPeriod(
@@ -1112,7 +1090,7 @@ function App() {
     );
   }, [dailyUsageRecords, selectedWorkspace]);
   const dailyChartData = useMemo(
-    () => aggregateDailyUsageByDate(filteredDailyUsageRecords, todayKey),
+    () => aggregateDailyUsageForPeriod(filteredDailyUsageRecords, todayKey, "7d"),
     [filteredDailyUsageRecords, todayKey],
   );
   const usagePeriodRecords = useMemo(
@@ -1155,31 +1133,13 @@ function App() {
   );
   const usagePeakDay = usageChartData.reduce(
     (peak, record) => (record.totalTokens > peak.totalTokens ? record : peak),
-    usageChartData[0] ?? {
-      date: todayKey,
-      label: formatShortDateKey(todayKey),
-      dailyTokens: 0,
-      totalTokens: 0,
-      inputTokens: 0,
-      cachedInputTokens: 0,
-      outputTokens: 0,
-      reasoningOutputTokens: 0,
-    },
+    usageChartData[0] ?? createEmptyDailyUsagePoint(todayKey),
   );
   const workspaceUsageRanking = useMemo(
     () => aggregateWorkspaceUsage(usagePeriodRecords),
     [usagePeriodRecords],
   );
-  const todayDailyUsage = dailyChartData.at(-1) ?? {
-    date: todayKey,
-    label: formatShortDateKey(todayKey),
-    dailyTokens: 0,
-    totalTokens: 0,
-    inputTokens: 0,
-    cachedInputTokens: 0,
-    outputTokens: 0,
-    reasoningOutputTokens: 0,
-  };
+  const todayDailyUsage = dailyChartData.at(-1) ?? createEmptyDailyUsagePoint(todayKey);
   const todayUsage = todayDailyUsage.totalTokens;
   const sevenDayTotal = dailyChartData.reduce(
     (total, record) => total + record.totalTokens,
@@ -1188,16 +1148,7 @@ function App() {
   const dailyAverage = Math.round(sevenDayTotal / dailyChartData.length);
   const peakDay = dailyChartData.reduce(
     (peak, record) => (record.totalTokens > peak.totalTokens ? record : peak),
-    dailyChartData[0] ?? {
-      date: todayKey,
-      label: formatShortDateKey(todayKey),
-      dailyTokens: 0,
-      totalTokens: 0,
-      inputTokens: 0,
-      cachedInputTokens: 0,
-      outputTokens: 0,
-      reasoningOutputTokens: 0,
-    },
+    dailyChartData[0] ?? createEmptyDailyUsagePoint(todayKey),
   );
   const providerLabel = getProviderLabel(overview?.provider);
   const refreshControlPending = overviewPending || manualRefreshFeedback;
