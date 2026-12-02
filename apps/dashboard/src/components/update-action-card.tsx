@@ -54,11 +54,11 @@ export function UpdateActionCard({
     <Card
       className={
         compact
-          ? "border-border/70 bg-secondary/20"
+          ? "rounded-none border-0 bg-transparent shadow-none"
           : "border-border/70 bg-secondary/25"
       }
     >
-      <CardContent className={compact ? "grid gap-3 p-3" : "grid gap-4 p-4"}>
+      <CardContent className={compact ? "grid gap-2 px-1 py-2" : "grid gap-4 p-4"}>
         <div className="grid gap-1.5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">

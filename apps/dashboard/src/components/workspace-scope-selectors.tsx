@@ -1,82 +1,22 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MutableRefObject,
-} from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import { autoUpdate, flip, offset, shift, size, useFloating } from "@floating-ui/react-dom";
+import { Check, ChevronDown, Folder } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import {
-  ALL_WORKSPACES_VALUE,
-  type WorkspaceScopeSummary,
-} from "@/lib/workspace-scope";
+import { ALL_WORKSPACES_VALUE, type WorkspaceScopeSummary } from "@/lib/workspace-scope";
 
-function formatTime(value: string | null | undefined) {
-  if (!value) {
-    return "-";
-  }
-
-  return new Intl.DateTimeFormat("ko-KR", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(value));
-}
-
-function formatSessionCount(value: number) {
-  return `${value} session${value === 1 ? "" : "s"}`;
-}
-
-function buildWorkspaceDescription(summary: WorkspaceScopeSummary) {
-  const parts = [formatSessionCount(summary.sessionCount)];
-
-  if (summary.hasActiveSession) {
-    parts.push("Active");
-  } else if (summary.isLatest) {
-    parts.push("Latest");
-  }
-
-  parts.push(`Updated ${formatTime(summary.latestUpdatedAt)}`);
-
-  return parts.join(" · ");
-}
-
-function moveFocusByArrowKey(
-  event: ReactKeyboardEvent,
-  values: string[],
-  refs: MutableRefObject<Record<string, HTMLButtonElement | null>>,
-  currentValue: string,
-) {
-  if (!["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) {
-    return;
-  }
-
-  event.preventDefault();
-
-  const currentIndex = values.indexOf(currentValue);
-  if (currentIndex === -1) {
-    return;
-  }
-
-  let nextIndex = currentIndex;
-
-  if (event.key === "Home") {
-    nextIndex = 0;
-  } else if (event.key === "End") {
-    nextIndex = values.length - 1;
-  } else {
-    const direction = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : -1;
-    nextIndex = (currentIndex + direction + values.length) % values.length;
-  }
-
-  refs.current[values[nextIndex]]?.focus();
-}
+const menuPosition = [
+  offset(5),
+  flip({ padding: 8 }),
+  shift({ padding: 8 }),
+  size({
+    padding: 8,
+    apply({ availableHeight, elements }) {
+      elements.floating.style.maxHeight = Math.max(0, Math.min(288, availableHeight)) + "px";
+    },
+  }),
+];
 
 type WorkspaceSelectorProps = {
   summaries: WorkspaceScopeSummary[];
@@ -85,174 +25,126 @@ type WorkspaceSelectorProps = {
   totalSessionCount: number;
 };
 
-export function WorkspaceSelector({
-  summaries,
-  selectedValue,
-  onSelect,
-  totalSessionCount,
-}: WorkspaceSelectorProps) {
+export function WorkspaceSelector({ summaries, selectedValue, onSelect, totalSessionCount }: WorkspaceSelectorProps) {
   const [open, setOpen] = useState(false);
-  const selectorId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const rootRef = useRef<HTMLDivElement | null>(null);
-  const optionRefs = useRef<Record<string, HTMLButtonElement | null>>({});
-
-  const options = useMemo(() => {
-    const allOption: WorkspaceScopeSummary = {
-      value: ALL_WORKSPACES_VALUE,
-      label: "All workspaces",
-      path: "Aggregate scope",
-      sessionCount: totalSessionCount,
-      latestUpdatedAt: summaries[0]?.latestUpdatedAt ?? "",
-      hasActiveSession: summaries.some((summary) => summary.hasActiveSession),
-      isLatest: selectedValue === ALL_WORKSPACES_VALUE,
-    };
-
-    return [allOption, ...summaries];
-  }, [selectedValue, summaries, totalSessionCount]);
-
-  const selectedOption =
-    options.find((option) => option.value === selectedValue) ?? options[0];
+  const menuId = useId();
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const { refs, floatingStyles, isPositioned } = useFloating<HTMLButtonElement>({
+    open,
+    placement: "bottom-end",
+    strategy: "fixed",
+    middleware: menuPosition,
+    whileElementsMounted: autoUpdate,
+  });
+  const options = useMemo(() => [
+    { value: ALL_WORKSPACES_VALUE, label: "All workspaces", path: "", sessionCount: totalSessionCount },
+    ...summaries,
+  ], [summaries, totalSessionCount]);
+  const selected = options.find(option => option.value === selectedValue) ?? options[0];
 
   useEffect(() => {
-    if (!open) {
-      return;
+    if (!open) return;
+    function dismissOutside(event: Event) {
+      const target = event.target;
+      if (target instanceof Node && !refs.reference.current?.contains(target) && !refs.floating.current?.contains(target)) {
+        setOpen(false);
+      }
     }
-
-    const handlePointerDown = (event: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    };
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        triggerRef.current?.focus();
-        setOpen(false);
-      }
-    };
-
-    window.addEventListener("pointerdown", handlePointerDown);
-    window.addEventListener("keydown", handleKeyDown);
-
+    document.addEventListener("pointerdown", dismissOutside);
+    document.addEventListener("focusin", dismissOutside);
     return () => {
-      window.removeEventListener("pointerdown", handlePointerDown);
-      window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("pointerdown", dismissOutside);
+      document.removeEventListener("focusin", dismissOutside);
     };
-  }, [open]);
+  }, [open, refs]);
 
   useEffect(() => {
-    if (!open) {
+    if (!open || !isPositioned) return;
+    const option = buttons.current.get(selected.value);
+    option?.focus({ preventScroll: true });
+    option?.scrollIntoView({ block: "nearest" });
+  }, [open, isPositioned, selected.value]);
+
+  function close() {
+    refs.reference.current?.focus({ preventScroll: true });
+    setOpen(false);
+  }
+
+  function handleOptionKey(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key === "Escape" || event.key === "Tab") {
+      if (event.key === "Escape") event.preventDefault();
+      close();
       return;
     }
-
-    optionRefs.current[selectedOption.value]?.focus();
-  }, [open, selectedOption.value]);
-
-  const handleOptionKeyDown = (
-    event: ReactKeyboardEvent<HTMLButtonElement>,
-    currentValue: string,
-  ) => {
-    const optionValues = options.map((option) => option.value);
-
-    if (["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) {
-      moveFocusByArrowKey(event, optionValues, optionRefs, currentValue);
-      return;
-    }
-
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
-      triggerRef.current?.focus();
-      onSelect(currentValue);
-      setOpen(false);
+      event.currentTarget.click();
+      return;
     }
-  };
+    let next: number;
+    switch (event.key) {
+      case "ArrowDown": next = (index + 1) % options.length; break;
+      case "ArrowUp": next = (index + options.length - 1) % options.length; break;
+      case "Home": next = 0; break;
+      case "End": next = options.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    buttons.current.get(options[next].value)?.focus();
+  }
 
-  return (
-    <div className="relative" ref={rootRef}>
-      <Button
-        ref={triggerRef}
-        aria-controls={selectorId}
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        className="h-9 w-full items-center justify-between rounded-2xl border-border/80 bg-background/55 px-3 py-3 text-left font-normal hover:bg-background/65"
-        onClick={() => {
-          setOpen((current) => !current);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}
-        type="button"
-        variant="outline"
+  return <>
+    <Button
+      ref={refs.setReference}
+      aria-controls={open ? menuId : undefined}
+      aria-expanded={open}
+      aria-haspopup="listbox"
+      aria-label={`Workspace scope: ${selected.label}`}
+      className="h-8 min-w-0 max-w-52 justify-start gap-2 px-2 text-sm font-normal hover:bg-secondary hover:text-foreground aria-expanded:bg-secondary"
+      onClick={() => setOpen(value => !value)}
+      onKeyDown={event => {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          setOpen(true);
+        } else if (event.key === "Escape" && open) close();
+      }}
+      title={selected.path || selected.label}
+      type="button"
+      variant="ghost"
+    >
+      <Folder aria-hidden className="size-4 text-muted-foreground" />
+      <span className="truncate">{selected.label}</span>
+      <ChevronDown aria-hidden className="size-3 text-muted-foreground" />
+    </Button>
+    {open && createPortal(
+      <div
+        ref={refs.setFloating}
+        aria-label="Workspace scope"
+        className="z-50 w-72 max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-lg ring-1 ring-border"
+        id={menuId}
+        role="listbox"
+        style={{ ...floatingStyles, visibility: isPositioned ? "visible" : "hidden" }}
       >
-        <span className="shrink-0 text-xs text-muted-foreground">Workspace scope</span>
-        <span className="ml-auto truncate font-mono text-xs">{selectedOption.label}</span>
-        <ChevronDown
-          className={cn(
-            "size-4 shrink-0 transition-transform",
-            open ? "rotate-180" : "",
-          )}
-        />
-      </Button>
-
-      {open ? (
-        <div className="relative z-20 mt-1.5 overflow-hidden rounded-2xl border border-border/80 bg-popover/95 shadow-2xl shadow-black/20 backdrop-blur">
-          <div
-            aria-label="Workspace scope"
-            className="max-h-64 overflow-y-auto p-1.5"
-            id={selectorId}
-            role="listbox"
-          >
-            {options.map((option) => {
-              const selected = option.value === selectedValue;
-
-              return (
-                <button
-                  key={option.value}
-                  ref={(element) => {
-                    optionRefs.current[option.value] = element;
-                  }}
-                  aria-selected={selected}
-                  className={cn(
-                    "flex w-full items-start justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
-                    selected ? "bg-accent/12" : "hover:bg-secondary/45",
-                  )}
-                  onClick={() => {
-                    triggerRef.current?.focus();
-                    onSelect(option.value);
-                    setOpen(false);
-                  }}
-                  onKeyDown={(event) => {
-                    handleOptionKeyDown(event, option.value);
-                  }}
-                  role="option"
-                  type="button"
-                >
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-xs font-semibold text-foreground">
-                      {option.label}
-                    </p>
-                    <p className="mt-1 truncate text-[11px] text-muted-foreground">
-                      {option.value === ALL_WORKSPACES_VALUE
-                        ? `${summaries.length} workspace${summaries.length === 1 ? "" : "s"} · ${formatSessionCount(totalSessionCount)}`
-                        : buildWorkspaceDescription(option)}
-                    </p>
-                    <p className="mt-1 truncate text-[11px] text-muted-foreground/80">
-                      {option.path}
-                    </p>
-                  </div>
-                  {selected ? (
-                    <Check className="mt-0.5 size-4 shrink-0 text-accent" />
-                  ) : null}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
+        {options.map((option, index) => <button
+          key={option.value}
+          ref={element => {
+            if (element) buttons.current.set(option.value, element);
+            else buttons.current.delete(option.value);
+          }}
+          aria-selected={option.value === selected.value}
+          className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-sm hover:bg-secondary focus-visible:bg-secondary focus-visible:outline-none"
+          onClick={() => { close(); onSelect(option.value); }}
+          onKeyDown={event => handleOptionKey(event, index)}
+          role="option"
+          tabIndex={-1}
+          title={option.path || option.label}
+          type="button"
+        >
+          <span className="min-w-0 flex-1 truncate">{option.label}</span>
+          <small className="shrink-0 tabular-nums text-muted-foreground">{option.sessionCount} {option.sessionCount === 1 ? "session" : "sessions"}</small>
+          <span className="w-4">{option.value === selected.value && <Check aria-hidden className="size-4" />}</span>
+        </button>)}
+      </div>, document.body,
+    )}
+  </>;
 }

@@ -55,6 +55,7 @@ export type DailyUsageSummary = {
   cwd: string | null;
   filePath: string | null;
   sessionCount: number;
+  modelTokens?: Record<string, number>;
   usage: UsageTotals;
 };
 

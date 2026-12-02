@@ -1,23 +1,15 @@
 import type { ComponentProps, ReactNode } from "react";
 import {
   Activity,
-  ArrowDownToLine,
-  ArrowUpFromLine,
-  Bot,
-  Clock3,
-  FolderCode,
-  Gauge,
   RefreshCw,
   Settings,
-  ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
+import { ToolComparison } from "@/components/tool-comparison";
 import { ReleaseStatusBadge } from "@/components/update-action-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   ChartContainer,
   ChartLegend,
@@ -26,7 +18,6 @@ import {
   ChartTooltipContent,
   type ChartConfig,
 } from "@/components/ui/chart";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -53,7 +44,6 @@ import {
   formatPercent,
   formatRateLimitRemainingPercent,
   formatSharePercent,
-  formatShortDateKey,
   formatTime,
   getProviderLabel,
   USAGE_PERIOD_OPTIONS,
@@ -65,18 +55,6 @@ import { getWorkspaceLabel, getWorkspaceValue } from "@/lib/workspace-scope";
 const CHART_CONFIG = {
   totalTokens: {
     label: "Session Total",
-    color: "var(--chart-1)",
-  },
-  lastTurnShare: {
-    label: "Last Turn Share",
-    color: "var(--chart-2)",
-  },
-  lastTurnTokens: {
-    label: "Last Turn",
-    color: "var(--chart-2)",
-  },
-  dailyTokens: {
-    label: "Daily Tokens",
     color: "var(--chart-1)",
   },
   inputTokens: {
@@ -111,53 +89,6 @@ function GitHubIcon({ className }: { className?: string }) {
         fillRule="evenodd"
       />
     </svg>
-  );
-}
-
-type StatCardProps = {
-  icon: ReactNode;
-  label: string;
-  value: string;
-  detail: string;
-};
-
-function StatCard({ icon, label, value, detail }: StatCardProps) {
-  return (
-    <Card className="border-border/70 bg-card/80 backdrop-blur">
-      <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-3">
-        <div className="space-y-1">
-          <CardDescription>{label}</CardDescription>
-          <CardTitle className="font-mono text-3xl tracking-tight">
-            {value}
-          </CardTitle>
-        </div>
-        <div className="rounded-full border border-border/70 bg-secondary/70 p-2.5 text-accent">
-          {icon}
-        </div>
-      </CardHeader>
-      <CardContent className="pt-0 text-sm text-muted-foreground">
-        {detail}
-      </CardContent>
-    </Card>
-  );
-}
-
-function SessionDetailRow({
-  label,
-  value,
-}: {
-  label: string;
-  value: ReactNode;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4 border-b border-border/50 py-3 last:border-b-0">
-      <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-        {label}
-      </p>
-      <div className="min-w-0 text-right font-mono text-sm font-medium text-foreground">
-        {value}
-      </div>
-    </div>
   );
 }
 
@@ -204,14 +135,7 @@ export function DashboardView({
   } = runtime;
   const {
     filteredSessions,
-    latest,
     latestRateLimitSession,
-    dailyChartData,
-    todayUsage,
-    sevenDayTotal,
-    dailyAverage,
-    peakDay,
-    selectedWorkspaceLabel,
     topSessionChartData,
   } = metrics;
   const {
@@ -224,8 +148,7 @@ export function DashboardView({
     providerUsageRanking,
   } = usageMetrics;
   const { activeProvider } = providerSwitcher;
-  const providerLabel = getProviderLabel(activeProvider);
-  const supportsRateLimits = overview?.capabilities.rateLimits ?? activeProvider === "codex";
+
   const isAll = overview?.provider === "all";
   const rateLimitSuffix = isAll ? " (Codex)" : "";
   const sessionLimitColumns = ([
@@ -236,219 +159,31 @@ export function DashboardView({
   return (
     <TooltipProvider delayDuration={120}>
       <main
-        className="min-h-screen px-4 py-6 md:px-8 md:py-8"
-        style={{ background: "var(--app-shell-background)" }}
+        className="min-h-screen bg-background px-4 py-4 md:px-8 md:py-6"
       >
         <div className="relative mx-auto flex w-full max-w-7xl flex-col gap-6">
-          <div
-            className="absolute right-0 top-0 z-10"
-            style={{ transform: "translateY(calc(-100% + 2px))" }}
-          >
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  aria-label="Open GitHub repository"
-                  className="h-[26px] w-[26px] rounded-full border-white/10 bg-transparent p-0 text-white/90 hover:bg-white/8 hover:text-white"
-                  onClick={() => {
-                    void handleOpenRepository();
-                  }}
-                  size="icon"
-                  type="button"
-                  variant="ghost"
-                >
-                  <GitHubIcon className="size-[24px]" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="left">
-                Open GitHub repository
-              </TooltipContent>
-            </Tooltip>
-          </div>
-          <section className="overflow-hidden rounded-3xl border border-border/70 bg-card/75 p-6 shadow-2xl shadow-black/20 backdrop-blur md:p-8">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0 flex-1 space-y-3">
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center gap-2.5 md:gap-3">
-                    <img
-                      alt="TokenMeter logo"
-                      className="h-11 w-11 shrink-0 object-contain md:h-14 md:w-14"
-                      src="/logo-icon.png"
-                    />
-                    <div className="flex flex-wrap items-center gap-2 md:gap-2.5">
-                      <h1 className="font-mono text-4xl font-semibold tracking-tight text-foreground md:text-6xl">
-                        TokenMeter
-                      </h1>
-                      <ReleaseStatusBadge
-                        className="h-6 rounded-full border-border/70 bg-background/45 px-2 font-mono text-[10px] tracking-normal text-muted-foreground md:h-7 md:px-2.5 md:text-[11px]"
-                        state={appUpdateState}
-                      />
-                    </div>
-                  </div>
-                  <p className="max-w-2xl text-sm leading-7 text-muted-foreground md:text-base">
-                    {supportsRateLimits
-                      ? `Monitor local ${providerLabel} activity, including session usage, plan-limit headroom, and token flow across your workspaces.`
-                      : `Monitor local ${providerLabel} sessions and token flow across your workspaces.`}
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Badge className="bg-accent text-accent-foreground hover:bg-accent">
-                    Provider: {providerLabel}
-                  </Badge>
-                  <Badge
-                    variant="secondary"
-                    className="bg-secondary/80 text-secondary-foreground"
-                  >
-                    Sessions: {formatNumber(filteredSessions.length)}
-                  </Badge>
-                  <Badge
-                    variant="outline"
-                    className="border-border/80 bg-background/60"
-                  >
-                    Scope: {selectedWorkspaceLabel}
-                  </Badge>
-                </div>
-                <ProviderSwitcher {...providerSwitcher} />
-              </div>
-
-              <div className="flex shrink-0 flex-col items-end gap-4">
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    className="h-9 gap-2 border-border/80 bg-background/55 font-mono sm:col-span-1"
-                    onClick={() => {
-                      void triggerManualOverviewRefresh();
-                    }}
-                    disabled={refreshControlPending}
-                  >
-                    Refresh
-                    <RefreshCw className={`size-4 ${refreshControlPending ? "animate-spin" : ""}`} />
-                  </Button>
-                  <Button
-                    variant="outline"
-                    className="h-9 gap-2 border-border/80 bg-background/55 font-mono sm:col-span-1"
-                    onClick={openSettings}
-                    type="button"
-                  >
-                    Settings
-                    <Settings className="size-4" />
-                  </Button>
-                </div>
-                <div className="flex flex-wrap justify-end gap-2">
-                  {latestRateLimitSession?.primaryRateLimit && (
-                    <Card className="border-border/80 bg-secondary/60">
-                      <CardContent className="flex items-center gap-3 p-4">
-                        <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
-                          <ShieldCheck className="size-4" />
-                        </div>
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                            5h plan limit{rateLimitSuffix}
-                          </p>
-                          <p className="font-mono text-xl font-semibold">
-                            {formatRateLimitRemainingPercent(
-                              latestRateLimitSession.primaryRateLimit.usedPercent,
-                            )}
-                          </p>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  )}
-                  {latestRateLimitSession?.secondaryRateLimit && (
-                    <Card className="border-border/80 bg-secondary/60">
-                      <CardContent className="flex items-center gap-3 p-4">
-                        <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
-                          <Clock3 className="size-4" />
-                        </div>
-                        <div>
-                          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                            Weekly plan limit{rateLimitSuffix}
-                          </p>
-                          <p className="font-mono text-xl font-semibold">
-                            {formatRateLimitRemainingPercent(
-                              latestRateLimitSession.secondaryRateLimit.usedPercent,
-                            )}
-                          </p>
-                        </div>
-                      </CardContent>
-                    </Card>
-                  )}
-                </div>
-              </div>
-            </div>
-            {workspaceSelector.summaries.length ? (
-              <div className="mt-4 max-w-md"><WorkspaceSelector {...workspaceSelector} /></div>
-            ) : null}
-          </section>
-
+          <header className="mb-3 flex flex-wrap items-center gap-3 border-b pb-3">
+            <img alt="" className="size-7" src="/logo-icon.png" />
+            <h1 className="mr-auto text-lg font-semibold">TokenMeter</h1>
+            <ReleaseStatusBadge state={appUpdateState} />
+            <ProviderSwitcher {...providerSwitcher} />
+            {workspaceSelector.summaries.length > 0 && <WorkspaceSelector {...workspaceSelector} />}
+            <Button aria-label="Refresh" variant="ghost" size="icon" disabled={refreshControlPending} onClick={() => void triggerManualOverviewRefresh()}><RefreshCw /></Button>
+            <Button aria-label="Settings" variant="ghost" size="icon" onClick={openSettings}><Settings /></Button>
+            <Button aria-label="Open GitHub repository" variant="ghost" size="icon" onClick={() => void handleOpenRepository()}><GitHubIcon className="size-4" /></Button>
+          </header>
+          {loading && !overview && <p role="status" className="text-sm text-muted-foreground">Loading usage…</p>}
           {error ? (
-            <Card className="border-destructive/40 bg-destructive/10">
-              <CardContent className="flex items-center gap-3 p-4 text-sm text-destructive">
+            <section role="alert">
+              <div className="flex items-center gap-3 p-4 text-sm text-destructive">
                 <Activity className="size-4" />
                 {error}
-              </CardContent>
-            </Card>
+              </div>
+            </section>
           ) : null}
 
-          <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {loading && overview === null ? (
-              Array.from({ length: 4 }, (_, index) => (
-                <Card
-                  className="border-border/70 bg-card/80 backdrop-blur"
-                  key={index}
-                >
-                  <CardHeader className="space-y-3">
-                    <Skeleton className="h-4 w-28" />
-                    <Skeleton className="h-10 w-32" />
-                  </CardHeader>
-                  <CardContent>
-                    <Skeleton className="h-3 w-40" />
-                  </CardContent>
-                </Card>
-              ))
-            ) : (
-              <>
-                <StatCard
-                  icon={<Gauge className="size-4" />}
-                  label="Today tokens"
-                  value={formatNumber(todayUsage)}
-                  detail="Token usage bucketed to today's local date from session token-count deltas."
-                />
-                <StatCard
-                  icon={<Sparkles className="size-4" />}
-                  label="7-day total"
-                  value={formatNumber(sevenDayTotal)}
-                  detail="Rolling local-date total from the latest seven daily buckets."
-                />
-                <StatCard
-                  icon={<ArrowDownToLine className="size-4" />}
-                  label="Daily average"
-                  value={formatNumber(dailyAverage)}
-                  detail="Average daily token volume across the current 7-day window."
-                />
-                <StatCard
-                  icon={<ArrowUpFromLine className="size-4" />}
-                  label="Peak day"
-                  value={formatNumber(peakDay.totalTokens)}
-                  detail={`Highest day in the 7-day window: ${formatShortDateKey(peakDay.date)}.`}
-                />
-                <StatCard
-                  icon={<Bot className="size-4" />}
-                  label="Latest model"
-                  value={formatModelLabel(latest)}
-                  detail="Most recently active model detected from the session logs."
-                />
-                <StatCard
-                  icon={<FolderCode className="size-4" />}
-                  label="Latest workspace"
-                  value={latest ? getWorkspaceLabel(getWorkspaceValue(latest)) : "-"}
-                  detail="Current working directory summary for the newest session."
-                />
-              </>
-            )}
-          </section>
-
           <Tabs defaultValue="overview" className="space-y-4">
-            <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden rounded-2xl bg-card/55">
+            <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden">
               <TabsTrigger value="overview" className="font-mono">
                 Overview
               </TabsTrigger>
@@ -461,195 +196,55 @@ export function DashboardView({
             </TabsList>
 
             <TabsContent value="overview" className="space-y-4">
-              <section className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
-                <Card className="border-border/70 bg-card/80 backdrop-blur">
-                  <CardHeader className="flex flex-row items-start justify-between space-y-0">
-                    <div>
-                      <CardTitle className="font-mono text-xl">
-                        Daily usage
-                      </CardTitle>
-                      <CardDescription>
-                        Local-date token usage from token-count deltas.
-                      </CardDescription>
-                    </div>
-                    <Badge
-                      variant="outline"
-                      className="border-border/80 bg-background/60 font-mono text-xs"
-                    >
-                      last 7 days
-                    </Badge>
-                  </CardHeader>
-                  <CardContent>
-                    {dailyChartData.length ? (
-                      <ChartContainer
-                        config={CHART_CONFIG}
-                        className="h-[320px] w-full"
-                      >
-                        <AreaChart data={dailyChartData}>
-                          <defs>
-                            <linearGradient
-                              id="fillDailyTokens"
-                              x1="0"
-                              y1="0"
-                              x2="0"
-                              y2="1"
-                            >
-                              <stop
-                                offset="5%"
-                                stopColor="var(--color-dailyTokens)"
-                                stopOpacity={0.34}
-                              />
-                              <stop
-                                offset="95%"
-                                stopColor="var(--color-dailyTokens)"
-                                stopOpacity={0}
-                              />
-                            </linearGradient>
-                          </defs>
-                          <CartesianGrid vertical={false} />
-                          <YAxis
-                            axisLine={false}
-                            tickLine={false}
-                            tickMargin={12}
-                            width={72}
-                            tickFormatter={(value) =>
-                              formatCompactTokenNumber(Number(value))
-                            }
-                          />
-                          <XAxis
-                            axisLine={false}
-                            dataKey="label"
-                            minTickGap={24}
-                            tickLine={false}
-                            tickMargin={12}
-                          />
-                          <ChartTooltip
-                            content={
-                              <ChartTooltipContent
-                                indicator="line"
-                                formatter={(value, name, item) => (
-                                  <>
-                                    <div
-                                      className="w-1 shrink-0 rounded-[2px]"
-                                      style={{
-                                        backgroundColor:
-                                          item.payload.fill ?? item.color ?? "currentColor",
-                                      }}
-                                    />
-                                    <div className="flex flex-1 items-center justify-between leading-none">
-                                      <span className="text-muted-foreground">
-                                        {name}
-                                      </span>
-                                      <span className="font-mono font-medium tabular-nums text-foreground">
-                                        {name === "Last Turn Share"
-                                          ? formatSharePercent(Number(value))
-                                          : formatNumber(Number(value))}
-                                      </span>
-                                    </div>
-                                  </>
-                                )}
-                              />
-                            }
-                          />
-                          <ChartLegend content={<ChartLegendContent />} />
-                          <Area
-                            dataKey="dailyTokens"
-                            fill="url(#fillDailyTokens)"
-                            fillOpacity={1}
-                            stroke="var(--color-dailyTokens)"
-                            strokeWidth={2}
-                            type="monotone"
-                          />
-                        </AreaChart>
-                      </ChartContainer>
-                    ) : (
-                      <div className="flex h-[320px] items-center justify-center text-sm text-muted-foreground">
-                        No daily usage found.
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-
-                <Card className="border-border/70 bg-card/80 backdrop-blur">
-                  <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
-                    <div>
-                      <CardTitle className="font-mono text-xl">
-                        Latest session
-                      </CardTitle>
-                      <CardDescription>
-                        Highest signal details from the most recent run.
-                      </CardDescription>
-                    </div>
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      {isAll && latest ? <Badge variant="outline">{getProviderLabel(latest.provider)}</Badge> : null}
-                      <Badge
-                        className={
-                          latest?.status === "active"
-                            ? "bg-accent text-accent-foreground hover:bg-accent"
-                            : "bg-secondary text-secondary-foreground"
-                        }
-                      >
-                        {latest?.status ?? "none"}
-                      </Badge>
-                    </div>
-                  </CardHeader>
-                  <CardContent>
-                    {latest ? (
-                      <div className="rounded-2xl border border-border/70 bg-background/35 px-4">
-                        <SessionDetailRow
-                          label="Model"
-                          value={formatModelLabel(latest)}
-                        />
-                        <SessionDetailRow
-                          label="Updated"
-                          value={formatTime(latest.updatedAt)}
-                        />
-                        <SessionDetailRow
-                          label="Last turn"
-                          value={formatNumber(latest.lastUsage?.totalTokens)}
-                        />
-                        <SessionDetailRow
-                          label="Session total"
-                          value={formatNumber(latest.totalUsage?.totalTokens)}
-                        />
-                        <SessionDetailRow
-                          label="Workspace"
-                          value={
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <p className="max-w-[15rem] truncate text-right">
-                                  {getWorkspaceValue(latest)}
-                                </p>
-                              </TooltipTrigger>
-                              <TooltipContent className="max-w-sm font-mono text-xs">
-                                {getWorkspaceValue(latest)}
-                              </TooltipContent>
-                            </Tooltip>
-                          }
-                        />
-                      </div>
-                    ) : (
-                      <div className="text-sm text-muted-foreground">
-                        No recent session detected yet.
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
+                <div className="flex flex-wrap items-center gap-6">
+                  {[
+                    ["Total tokens", formatNumber(usagePeriodTotals.totalTokens)],
+                    usagePeriod === "all"
+                      ? ["Avg / active day", formatNumber(usagePeriodAverage)]
+                      : ["Daily average", formatNumber(Math.round(usagePeriodTotals.totalTokens / Math.max(usageChartData.length, 1)))],
+                    ["Peak day", formatNumber(usagePeakDay.totalTokens)],
+                  ].map(([label, value]) => <div key={label}>
+                    <p className="text-xs text-muted-foreground">{label}</p>
+                    <strong className="font-mono text-xl">{value}</strong>
+                  </div>)}
+                </div>
+                <div className="flex gap-1" aria-label="Usage period" role="group">
+                  {USAGE_PERIOD_OPTIONS.map(option => <Button key={option.value} size="sm"
+                    aria-pressed={usagePeriod === option.value} variant={usagePeriod === option.value ? "secondary" : "ghost"}
+                    onClick={() => onUsagePeriodChange(option.value)}>{option.label}</Button>)}
+                </div>
+              </div>
+              <ToolComparison key={JSON.stringify([activeProvider, workspaceSelector.selectedValue, usagePeriod])}
+                days={usageChartData} records={metrics.filteredDailyUsageRecords} scope={overview?.provider ?? activeProvider}
+                periodLabel={usagePeriod === "all" ? "All dates" : usagePeriod === "7d" ? "Last 7 days" : "Last 30 days"} />
+              <section aria-label="Recent sessions" className="border-t pt-3">
+                <h2 className="mb-2 font-semibold">Recent sessions</h2>
+                {filteredSessions.length ? <Table>
+                  <TableHeader><TableRow>
+                    {["Workspace", "Model", "Updated", "Tokens"].map(label =>
+                      <TableHead className="last:text-right" key={label}>{label}</TableHead>)}
+                  </TableRow></TableHeader>
+                  <TableBody>{filteredSessions.slice(0, 3).map(session =>
+                    <TableRow key={JSON.stringify([session.provider, session.filePath])}>
+                      <TableCell title={getWorkspaceValue(session)}>{getWorkspaceLabel(getWorkspaceValue(session))}</TableCell>
+                      <TableCell>{formatModelLabel(session)} {isAll && <small>{getProviderLabel(session.provider)}</small>}</TableCell>
+                      <TableCell>{formatTime(session.updatedAt)}</TableCell>
+                      <TableCell className="text-right font-mono">{formatNumber(session.totalUsage?.totalTokens)}</TableCell>
+                    </TableRow>)}</TableBody>
+                </Table> : <p className="text-sm text-muted-foreground">No recent session detected yet.</p>}
               </section>
             </TabsContent>
 
-            <TabsContent value="usage" className="space-y-4">
-              <Card className="border-border/70 bg-card/80 backdrop-blur">
-                <CardHeader className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+            <TabsContent value="usage" className="space-y-7">
+              <section className="min-w-0">
+                <header className="mb-3 flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
                   <div>
-                    <CardTitle className="font-mono text-xl">
-                      Usage dashboard
-                    </CardTitle>
-                    <CardDescription>
-                      Token flow, workspace concentration, and heavy sessions.
-                    </CardDescription>
+                    <h2 className="text-base font-semibold">
+                      Usage summary
+                    </h2>
                   </div>
-                  <div className="flex w-fit rounded-2xl border border-border/70 bg-background/45 p-1">
+                  <div className="flex w-fit gap-1">
                     {USAGE_PERIOD_OPTIONS.map((option) => (
                       <Button
                         className="h-8 rounded-xl px-3 font-mono text-xs"
@@ -662,15 +257,15 @@ export function DashboardView({
                       </Button>
                     ))}
                   </div>
-                </CardHeader>
-                <CardContent className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+                </header>
+                <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
                   {[
                     ["Total tokens", formatCompactTokenNumber(usagePeriodTotals.totalTokens)],
                     ["Avg / active day", formatCompactTokenNumber(usagePeriodAverage)],
                     ["Peak day", formatCompactTokenNumber(usagePeakDay.totalTokens)],
                     ["Active days", formatNumber(usageActiveDays)],
                   ].map(([label, value]) => (
-                    <div className="rounded-2xl border border-border/70 bg-secondary/30 px-3 py-3" key={label}>
+                    <div className="py-1" key={label}>
                       <p className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
                         {label}
                       </p>
@@ -679,21 +274,21 @@ export function DashboardView({
                       </p>
                     </div>
                   ))}
-                </CardContent>
-              </Card>
+                </div>
+              </section>
 
               {isAll ? (
-                <Card aria-labelledby="provider-mix-title" className="border-border/70 bg-card/80 backdrop-blur" role="region">
-                  <CardHeader>
-                    <CardTitle className="font-mono text-xl" id="provider-mix-title">Provider mix</CardTitle>
-                  </CardHeader>
-                  <CardContent className="grid gap-4 sm:grid-cols-2">
+                <section aria-labelledby="provider-mix-title">
+                  <header className="mb-3">
+                    <h2 className="text-base font-semibold" id="provider-mix-title">Provider mix</h2>
+                  </header>
+                  <div className="grid gap-4 sm:grid-cols-2">
                     {providerUsageRanking.map(({ provider, label, usage }) => {
                       const share = usagePeriodTotals.totalTokens > 0
                         ? (usage.totalTokens / usagePeriodTotals.totalTokens) * 100
                         : 0;
                       return (
-                        <div className="grid gap-2 rounded-2xl border border-border/70 bg-secondary/35 px-4 py-3" key={provider}>
+                        <div className="grid gap-2 py-1" key={provider}>
                           <div className="flex items-center justify-between gap-3">
                             <span className="font-medium">{label}</span>
                             <span className="text-right font-mono text-sm">
@@ -703,7 +298,7 @@ export function DashboardView({
                           <div
                             aria-label={`${label} token share`}
                             aria-valuenow={share}
-                            className="h-1.5 overflow-hidden rounded-full bg-background/70"
+                            className="h-1 overflow-hidden rounded-full bg-secondary"
                             role="progressbar"
                           >
                             <div
@@ -714,20 +309,17 @@ export function DashboardView({
                         </div>
                       );
                     })}
-                  </CardContent>
-                </Card>
+                  </div>
+                </section>
               ) : null}
 
-              <section className="grid gap-4 xl:grid-cols-[1.55fr_1fr]">
-                <Card className="border-border/70 bg-card/80 backdrop-blur">
-                  <CardHeader className="flex flex-row items-start justify-between gap-4 space-y-0">
+              <section className="grid gap-8 lg:grid-cols-[1.55fr_1fr]">
+                <section className="min-w-0">
+                  <header className="mb-3 flex flex-row items-start justify-between gap-4 space-y-0">
                     <div>
-                      <CardTitle className="font-mono text-xl">
+                      <h2 className="text-base font-semibold">
                         Token flow
-                      </CardTitle>
-                      <CardDescription>
-                        Input, cached input, output, and reasoning output by local date.
-                      </CardDescription>
+                      </h2>
                     </div>
                     <Badge
                       variant="outline"
@@ -735,8 +327,8 @@ export function DashboardView({
                     >
                       {USAGE_PERIOD_OPTIONS.find((option) => option.value === usagePeriod)?.label}
                     </Badge>
-                  </CardHeader>
-                  <CardContent>
+                  </header>
+                  <div>
                     {usageChartData.length ? (
                       <ChartContainer
                         config={CHART_CONFIG}
@@ -805,19 +397,16 @@ export function DashboardView({
                         No usage data available for this period.
                       </div>
                     )}
-                  </CardContent>
-                </Card>
+                  </div>
+                </section>
 
-                <Card className="border-border/70 bg-card/80 backdrop-blur">
-                  <CardHeader>
-                    <CardTitle className="font-mono text-xl">
+                <section className="min-w-0">
+                  <header className="mb-3">
+                    <h2 className="text-base font-semibold">
                       Token mix
-                    </CardTitle>
-                    <CardDescription>
-                      Composition across the selected usage period.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="grid gap-3">
+                    </h2>
+                  </header>
+                  <div className="grid gap-3">
                     {[
                       ["Input", usagePeriodTotals.inputTokens],
                       ["Cached input", usagePeriodTotals.cachedInputTokens],
@@ -828,7 +417,7 @@ export function DashboardView({
                       ],
                     ].map(([label, value]) => (
                       <div
-                        className="flex items-center justify-between rounded-2xl border border-border/70 bg-secondary/45 px-4 py-3"
+                        className="flex items-center justify-between py-1"
                         key={label}
                       >
                         <span className="text-sm text-muted-foreground">
@@ -839,21 +428,18 @@ export function DashboardView({
                         </span>
                       </div>
                     ))}
-                  </CardContent>
-                </Card>
+                  </div>
+                </section>
               </section>
 
-              <section className="grid gap-4 lg:grid-cols-[1fr_1.15fr]">
-                <Card className="border-border/70 bg-card/80 backdrop-blur">
-                  <CardHeader>
-                    <CardTitle className="font-mono text-xl">
+              <section className="grid gap-8 lg:grid-cols-[1fr_1.15fr]">
+                <section className="min-w-0">
+                  <header className="mb-3">
+                    <h2 className="text-base font-semibold">
                       Workspace usage
-                    </CardTitle>
-                    <CardDescription>
-                      Ranked token totals for the selected scope and period.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="grid gap-3">
+                    </h2>
+                  </header>
+                  <div className="grid gap-3">
                     {workspaceUsageRanking.length ? (
                       workspaceUsageRanking.slice(0, 6).map((workspace) => {
                         const share =
@@ -867,7 +453,7 @@ export function DashboardView({
 
                         return (
                           <div
-                            className="grid gap-2 rounded-2xl border border-border/70 bg-secondary/35 px-4 py-3"
+                            className="grid gap-2 py-1"
                             key={workspace.value}
                           >
                             <div className="flex items-center justify-between gap-3">
@@ -889,7 +475,7 @@ export function DashboardView({
                                 </p>
                               </div>
                             </div>
-                            <div className="h-1.5 overflow-hidden rounded-full bg-background/70">
+                            <div className="h-1 overflow-hidden rounded-full bg-secondary">
                               <div
                                 className="h-full rounded-full bg-accent"
                                 style={{ width: `${share}%` }}
@@ -899,23 +485,20 @@ export function DashboardView({
                         );
                       })
                     ) : (
-                      <div className="rounded-2xl border border-border/70 bg-secondary/35 px-4 py-8 text-center text-sm text-muted-foreground">
+                      <div className="py-8 text-center text-sm text-muted-foreground">
                         No workspace usage found.
                       </div>
                     )}
-                  </CardContent>
-                </Card>
+                  </div>
+                </section>
 
-                <Card className="border-border/70 bg-card/80 backdrop-blur">
-                  <CardHeader>
-                    <CardTitle className="font-mono text-xl">
+                <section className="min-w-0">
+                  <header className="mb-3">
+                    <h2 className="text-base font-semibold">
                       Top sessions
-                    </CardTitle>
-                    <CardDescription>
-                      Largest session totals in the selected workspace scope.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent>
+                    </h2>
+                  </header>
+                  <div>
                     {topSessionChartData.length ? (
                       <ChartContainer
                         config={CHART_CONFIG}
@@ -952,32 +535,28 @@ export function DashboardView({
                         No session comparison data available.
                       </div>
                     )}
-                  </CardContent>
-                </Card>
+                  </div>
+                </section>
               </section>
             </TabsContent>
 
             <TabsContent value="sessions">
-              <Card className="border-border/70 bg-card/80 backdrop-blur">
-                <CardHeader className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
+              <section className="min-w-0">
+                <header className="mb-3 flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
                   <div>
-                    <CardTitle className="font-mono text-xl">
+                    <h2 className="text-base font-semibold">
                       Session ledger
-                    </CardTitle>
-                    <CardDescription>
-                      {supportsRateLimits
-                        ? `Recent ${providerLabel} sessions with model, status, token usage, and rate-limit load.`
-                        : `Recent ${providerLabel} sessions with model, status, and token usage.`}
-                    </CardDescription>
+                    </h2>
+
                   </div>
                   <Badge
                     variant="outline"
-                    className="w-fit border-border/80 bg-background/60 font-mono text-xs"
+                    className="border-0 bg-transparent px-0 text-xs font-normal text-muted-foreground"
                   >
                     updated every 15 seconds
                   </Badge>
-                </CardHeader>
-                <CardContent>
+                </header>
+                <div>
                   <Table>
                     <TableHeader>
                       <TableRow>
@@ -1054,10 +633,21 @@ export function DashboardView({
                       )}
                     </TableBody>
                   </Table>
-                </CardContent>
-              </Card>
+                </div>
+              </section>
             </TabsContent>
           </Tabs>
+          {latestRateLimitSession && <footer className="flex flex-wrap gap-5 border-t pt-2 text-xs text-muted-foreground">
+            {(["primaryRateLimit", "secondaryRateLimit"] as const).map(key => {
+              const limit = latestRateLimitSession[key];
+              return limit && <div key={key} className="flex gap-2">
+                <span>{key === "primaryRateLimit" ? "5h plan limit" : "Weekly plan limit"}{rateLimitSuffix}</span>
+                <strong>{formatRateLimitRemainingPercent(limit.usedPercent)}</strong> remaining
+                {limit.resetsAt && <span>· resets {formatTime(limit.resetsAt)}</span>}
+              </div>;
+            })}
+          </footer>}
+
         </div>
         {settingsSheet}
       </main>

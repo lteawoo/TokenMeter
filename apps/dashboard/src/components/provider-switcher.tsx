@@ -14,7 +14,7 @@ export function ProviderSwitcher({ activeProvider, disabled, onSelect }: Provide
   return (
     <div
       aria-label="Provider"
-      className="inline-flex w-fit gap-1 rounded-xl border border-border/70 bg-background/55 p-1"
+      className="inline-flex w-fit gap-1"
       role="group"
     >
       {PROVIDER_SCOPES.map((provider) => {
@@ -22,7 +22,7 @@ export function ProviderSwitcher({ activeProvider, disabled, onSelect }: Provide
         return (
           <Button
             aria-pressed={selected}
-            className="h-7 rounded-lg px-2.5 font-mono text-xs aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+            className="h-7 px-2 text-xs text-muted-foreground hover:bg-secondary hover:text-foreground aria-pressed:bg-secondary aria-pressed:text-foreground"
             disabled={disabled}
             key={provider}
             onClick={() => onSelect(provider)}

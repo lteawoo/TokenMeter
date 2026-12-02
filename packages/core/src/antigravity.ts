@@ -154,6 +154,7 @@ async function parseConversation(
       summary.model = typeof event.model === "string" ? event.model : summary.model;
     }
     addDailyUsage(dailyUsage, {
+      model: typeof event.model === "string" ? event.model : null,
       provider: "antigravity",
       date: formatLocalDateKey(new Date(stepTime)),
       cwd,

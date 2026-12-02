@@ -1,6 +1,8 @@
 use std::{process::Command, thread, time::Duration};
 
 mod commands;
+#[cfg(target_os = "macos")]
+mod macos_status_button;
 mod providers;
 mod settings;
 mod tray_icons;
@@ -326,7 +328,9 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
             }
         });
 
-    tray.build(app)?;
+    let _tray = tray.build(app)?;
+    #[cfg(target_os = "macos")]
+    macos_status_button::install(&_tray)?;
     refresh_tray_from_source(app)?;
 
     Ok(())

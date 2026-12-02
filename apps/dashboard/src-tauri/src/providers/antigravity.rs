@@ -18,7 +18,7 @@ use super::{
 
 const TRANSCRIPT_NAME: &str = "transcript.jsonl";
 const CACHE_FILE_NAME: &str = "antigravity-session-summary-cache.json";
-const SESSION_SUMMARY_CACHE_VERSION: u32 = 2;
+const SESSION_SUMMARY_CACHE_VERSION: u32 = 3;
 static CACHE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Default)]
@@ -46,6 +46,7 @@ struct TranscriptSummary {
     total_usage: Option<UsageTotals>,
     last_usage: Option<UsageTotals>,
     daily_usage: BTreeMap<String, UsageTotals>,
+    model_tokens_by_date: BTreeMap<String, BTreeMap<String, u64>>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -113,6 +114,7 @@ fn parse_transcript(path: &Path, fallback: DateTime<Utc>) -> io::Result<Transcri
         total_usage: None,
         last_usage: None,
         daily_usage: BTreeMap::new(),
+        model_tokens_by_date: BTreeMap::new(),
     };
     let mut updated_at = None;
     let mut last_usage_at = None;
@@ -153,6 +155,17 @@ fn parse_transcript(path: &Path, fallback: DateTime<Utc>) -> io::Result<Transcri
             .with_timezone(&Local)
             .format("%Y-%m-%d")
             .to_string();
+        let model = event
+            .model
+            .as_deref()
+            .filter(|value| !value.is_empty())
+            .unwrap_or("Unknown");
+        *summary
+            .model_tokens_by_date
+            .entry(date.clone())
+            .or_default()
+            .entry(model.to_owned())
+            .or_default() += usage.total_tokens;
         add_usage_value(summary.daily_usage.entry(date).or_default(), &usage);
         if Some(step_time) >= last_usage_at {
             last_usage_at = Some(step_time);
@@ -318,6 +331,11 @@ fn overview_from_root(
                     cwd: cwd.clone(),
                     file_path: cwd.is_none().then(|| file_path.clone()),
                     session_count: 1,
+                    model_tokens: summary
+                        .model_tokens_by_date
+                        .get(date)
+                        .cloned()
+                        .unwrap_or_default(),
                     usage: usage.clone(),
                 },
             );
