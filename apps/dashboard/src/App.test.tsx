@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
-  UsageOverview,
-  SessionSummary,
   DailyUsageSummary,
+  ProviderId,
+  SessionSummary,
+  UsageOverview,
   UsageTotals,
 } from "@tokenmeter/core";
 import type { AppSettings } from "@/lib/app-settings";
@@ -202,6 +203,57 @@ const overview: UsageOverview = {
 };
 
 overview.latestSession = overview.sessions[0];
+
+const antigravityUsage = {
+  inputTokens: 224,
+  cachedInputTokens: 80,
+  outputTokens: 25,
+  reasoningOutputTokens: 0,
+  totalTokens: 329,
+};
+const antigravityLastUsage: UsageTotals = {
+  inputTokens: 40,
+  cachedInputTokens: 0,
+  outputTokens: 4,
+  reasoningOutputTokens: 0,
+  totalTokens: 44,
+};
+const antigravitySession: SessionSummary = {
+  ...createSession({
+    id: "antigravity-session",
+    cwd: "/Users/twlee/projects/gemini-work",
+    updatedAt: "2026-03-22T08:38:00.000Z",
+    totalUsage: antigravityUsage,
+    lastUsage: antigravityLastUsage,
+  }),
+  model: "gemini-3.1-pro",
+  effort: null,
+  primaryRateLimit: null,
+  secondaryRateLimit: null,
+};
+const antigravityOverview: UsageOverview = {
+  provider: "antigravity",
+  capabilities: { rateLimits: false, reasoningTokens: false },
+  generatedAt: overview.generatedAt,
+  sessionsDir: "/Users/twlee/.gemini/antigravity-cli/brain",
+  latestSession: antigravitySession,
+  sessions: [antigravitySession],
+  dailyUsage: [
+    createDailyUsage({
+      date: "2026-03-22",
+      cwd: antigravitySession.cwd,
+      usage: antigravityUsage,
+    }),
+  ],
+  totals: antigravityUsage,
+  lastTurnTotals: antigravityLastUsage,
+};
+
+function mockProviderOverviews() {
+  getProviderOverviewMock.mockImplementation(async (provider: ProviderId) =>
+    provider === "antigravity" ? antigravityOverview : overview,
+  );
+}
 
 function setDocumentVisibilityState(nextState: DocumentVisibilityState) {
   documentVisibilityState = nextState;
@@ -528,6 +580,158 @@ describe("App workspace scope selection", () => {
     expect(screen.getByText("Input today")).toBeInTheDocument();
     expect(screen.getByText("Output today")).toBeInTheDocument();
     expect(screen.getByText("90")).toBeInTheDocument();
+  });
+
+  it("switches the dashboard to Antigravity and shows unavailable plan limits", async () => {
+    getRuntimeKindMock.mockReturnValue("desktop");
+    mockProviderOverviews();
+    render(<App />);
+
+    await screen.findByText("90%", { exact: true });
+    expectMetric(screen.getByText("5h plan limit"), "90%");
+    expectMetric(screen.getByText("Weekly plan limit"), "80%");
+
+    const switcher = within(screen.getByRole("group", { name: "Provider" }));
+    expect(switcher.getByRole("button", { name: "Codex", pressed: true })).toBeVisible();
+    fireEvent.click(switcher.getByRole("button", { name: "Antigravity", pressed: false }));
+
+    expect(switcher.getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
+    expect(screen.getByText("Provider: Antigravity")).toBeVisible();
+    expectMetric(screen.getByText("5h plan limit"), "N/A");
+    expectMetric(screen.getByText("Weekly plan limit"), "N/A");
+    expect(screen.queryByText("100%", { exact: true })).not.toBeInTheDocument();
+
+    const sessions = await openDashboardTab("Sessions");
+    const row = await sessions.findByRole("row", { name: /gemini-3\.1-pro/ });
+    expect(within(row).getByRole("cell", { name: "329" })).toBeVisible();
+    expect(within(row).getByRole("cell", { name: "N/A" })).toBeVisible();
+    expect(getProviderOverviewMock).toHaveBeenLastCalledWith("antigravity");
+    await waitFor(() => {
+      expect(saveAppSettingsMock).toHaveBeenCalledWith({
+        ...desktopSettings,
+        activeProvider: "antigravity",
+      });
+    });
+  });
+
+  it("switches the compact panel to Antigravity and saves the selection", async () => {
+    getRuntimeKindMock.mockReturnValue("desktop");
+    window.history.replaceState({}, "", "/?view=panel");
+    mockProviderOverviews();
+    render(<App />);
+
+    await screen.findByText("90%", { exact: true });
+    const switcher = within(screen.getByRole("group", { name: "Provider" }));
+    fireEvent.click(switcher.getByRole("button", { name: "Antigravity" }));
+
+    expect(switcher.getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
+    expect(screen.getByText("Antigravity", { selector: "div" })).toBeVisible();
+    expect(await screen.findByText("gemini-3.1-pro")).toBeVisible();
+    expectMetric(screen.getByText("Today"), "329");
+    expectMetric(screen.getByText("5h left"), "N/A");
+    expectMetric(screen.getByText("Week left"), "N/A");
+    expect(screen.queryByText("100%", { exact: true })).not.toBeInTheDocument();
+    expect(getProviderOverviewMock).toHaveBeenLastCalledWith("antigravity");
+    await waitFor(() => {
+      expect(saveAppSettingsMock).toHaveBeenCalledWith({
+        ...desktopSettings,
+        activeProvider: "antigravity",
+      });
+    });
+  });
+
+  it("discards a Codex response that arrives after switching providers in the browser", async () => {
+    mockProviderOverviews();
+    let resolveCodex!: (payload: UsageOverview) => void;
+    getProviderOverviewMock.mockImplementationOnce(() => new Promise<UsageOverview>((resolve) => {
+      resolveCodex = resolve;
+    }));
+    render(<App />);
+    await waitFor(() => {
+      expect(getProviderOverviewMock).toHaveBeenCalledWith("codex");
+    });
+
+    const switcher = within(screen.getByRole("group", { name: "Provider" }));
+    fireEvent.click(switcher.getByRole("button", { name: "Antigravity" }));
+    const sessions = await openDashboardTab("Sessions");
+    expect(await sessions.findByRole("row", { name: /gemini-3\.1-pro/ })).toBeVisible();
+
+    await act(async () => {
+      resolveCodex(overview);
+    });
+
+    expect(sessions.getByRole("row", { name: /gemini-3\.1-pro/ })).toBeVisible();
+    expect(sessions.queryByRole("row", { name: /gpt-5\.4/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Provider: Antigravity")).toBeVisible();
+    expect(saveAppSettingsMock).not.toHaveBeenCalled();
+  });
+
+  it("persists rapid desktop switches in selection order", async () => {
+    getRuntimeKindMock.mockReturnValue("desktop");
+    mockProviderOverviews();
+    let finishFirstSave!: (settings: AppSettings) => void;
+    saveAppSettingsMock.mockImplementationOnce(() => new Promise<AppSettings>((resolve) => {
+      finishFirstSave = resolve;
+    }));
+    render(<App />);
+    await screen.findByText("90%", { exact: true });
+
+    const switcher = within(screen.getByRole("group", { name: "Provider" }));
+    fireEvent.click(switcher.getByRole("button", { name: "Antigravity" }));
+    fireEvent.click(switcher.getByRole("button", { name: "Codex" }));
+    expect(switcher.getByRole("button", { name: "Codex", pressed: true })).toBeVisible();
+
+    const antigravitySettings = { ...desktopSettings, activeProvider: "antigravity" } as const;
+    await waitFor(() => {
+      expect(saveAppSettingsMock).toHaveBeenCalledExactlyOnceWith(antigravitySettings);
+    });
+    await act(async () => {
+      settingsUpdateListener?.(antigravitySettings);
+      finishFirstSave(antigravitySettings);
+    });
+
+    expect(saveAppSettingsMock).toHaveBeenCalledTimes(2);
+    expect(saveAppSettingsMock).toHaveBeenLastCalledWith(desktopSettings);
+    expect(screen.getByText("Provider: Codex")).toBeVisible();
+    expect(getProviderOverviewMock).toHaveBeenLastCalledWith("codex");
+  });
+
+  it("saves both provider roots while retaining the active Antigravity provider", async () => {
+    getRuntimeKindMock.mockReturnValue("desktop");
+    getAppSettingsMock.mockResolvedValue({ ...desktopSettings, activeProvider: "antigravity" });
+    mockProviderOverviews();
+    render(<App />);
+
+    await screen.findByText("Provider: Antigravity");
+    expect(getProviderOverviewMock).toHaveBeenCalledExactlyOnceWith("antigravity");
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const settings = within(screen.getByRole("dialog", { name: "Settings" }));
+    const antigravityRoot = settings.getByLabelText("Antigravity root");
+    expect(antigravityRoot).toHaveValue(desktopSettings.antigravityRootPath);
+    fireEvent.change(antigravityRoot, { target: { value: "/work/.gemini/antigravity-cli" } });
+    fireEvent.change(settings.getByLabelText("Codex root"), {
+      target: { value: "/work/.codex" },
+    });
+    fireEvent.click(settings.getByRole("button", { name: "Save settings" }));
+
+    await waitFor(() => {
+      expect(saveAppSettingsMock).toHaveBeenCalledExactlyOnceWith({
+        ...desktopSettings,
+        activeProvider: "antigravity",
+        antigravityRootPath: "/work/.gemini/antigravity-cli",
+        codexRootPath: "/work/.codex",
+      });
+      expect(getProviderOverviewMock).toHaveBeenNthCalledWith(2, "antigravity");
+    });
+  });
+
+  it("explains Antigravity root configuration in the browser settings", async () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const settings = within(screen.getByRole("dialog", { name: "Settings" }));
+    expect(settings.getByLabelText("Antigravity root")).toBeDisabled();
+    expect(settings.getByText(/TOKENMETER_ANTIGRAVITY_ROOT/)).toBeVisible();
+    await screen.findByText("90%", { exact: true });
   });
 
   it("hydrates desktop settings, applies the light theme, and saves updated tray preferences", async () => {
