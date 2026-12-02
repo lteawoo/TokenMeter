@@ -1,6 +1,6 @@
 cask "tokenmeter" do
   version "0.3.0"
-  sha256 "811857a26abb356fd6555fca885739f346d2ef7cd5e3ee2a6e1147f065851a2d"
+  sha256 "03ef8764a9a803502b91edb3fd17eafaa682a249a0bbe037faee4ca919831e49"
 
   url "https://github.com/lteawoo/TokenMeter/releases/download/v#{version}/TokenMeter_#{version}_aarch64.dmg"
   name "TokenMeter"
