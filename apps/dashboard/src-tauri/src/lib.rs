@@ -1,7 +1,7 @@
 use std::{process::Command, thread, time::Duration};
 
-mod codex;
 mod commands;
+mod providers;
 mod settings;
 mod updates;
 
@@ -10,8 +10,7 @@ use tauri::{
     menu::MenuBuilder,
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
     ActivationPolicy, AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, Position,
-    Runtime, Size,
-    WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Runtime, Size, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 
 const MAIN_WINDOW_LABEL: &str = "main";
@@ -197,9 +196,14 @@ fn toggle_or_show_main_window_at_tray<R: Runtime>(
 
 pub(crate) fn refresh_tray_from_source<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     let app_settings = settings::load_app_settings(app).unwrap_or_default();
-    let status_text = codex::get_codex_overview(app, codex::clamp_limit(None))
-        .ok()
-        .and_then(|overview| codex::format_tray_status(&overview, app_settings.tray_metric_mode));
+    let status_text = providers::get_provider_overview(
+        app,
+        &app_settings,
+        app_settings.active_provider,
+        providers::clamp_limit(None),
+    )
+    .ok()
+    .and_then(|overview| providers::format_tray_status(&overview, app_settings.tray_metric_mode));
 
     sync_tray_status(app, status_text, app_settings.tray_presentation_mode)
 }
@@ -383,7 +387,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            commands::get_codex_overview,
+            commands::get_provider_overview,
             commands::show_dashboard_window,
             commands::get_app_settings,
             commands::save_app_settings,
@@ -451,7 +455,10 @@ mod tests {
     #[test]
     fn tray_icon_is_kept_when_status_text_would_be_invisible() {
         assert!(should_show_tray_icon(None, TrayPresentationMode::TextOnly));
-        assert!(should_show_tray_icon(Some(""), TrayPresentationMode::TextOnly));
+        assert!(should_show_tray_icon(
+            Some(""),
+            TrayPresentationMode::TextOnly
+        ));
         assert!(!should_show_tray_icon(
             Some("7d 42k"),
             TrayPresentationMode::TextOnly
