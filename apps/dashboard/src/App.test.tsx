@@ -12,6 +12,18 @@ import type { AppUpdateState } from "@/lib/app-updates";
 
 import App from "./App";
 
+async function openDashboardTab(name: string) {
+  const tab = screen.getByRole("tab", { name });
+  fireEvent.mouseDown(tab);
+  fireEvent.click(tab);
+
+  return within(await screen.findByRole("tabpanel", { name }));
+}
+
+function expectMetric(label: HTMLElement, value: string) {
+  expect(within(label.parentElement!).getByText(value, { exact: true })).toBeVisible();
+}
+
 const getCodexOverviewMock = vi.hoisted(() => vi.fn());
 const checkForAppUpdatesMock = vi.hoisted(() => vi.fn());
 const getAppUpdateStateMock = vi.hoisted(() => vi.fn());
@@ -324,6 +336,160 @@ describe("App workspace scope selection", () => {
         "Recent Codex sessions with model, status, token usage, and rate-limit load.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("updates usage metrics, workspace ranks, and chart data for each period", async () => {
+    const usageByDateAndWorkspace: [date: string, workspace: string, totalTokens: number][] = [
+      ["2026-02-08", "legacy", 10_000],
+      ["2026-02-21", "alpha", 6_000],
+      ["2026-03-15", "beta", 500],
+      ["2026-03-16", "alpha", 1_000],
+      ["2026-03-22", "alpha", 1_000],
+      ["2026-03-22", "beta", 3_000],
+    ];
+    const dailyUsage = usageByDateAndWorkspace.map(([date, workspace, totalTokens]) =>
+      createDailyUsage({
+        date,
+        cwd: `/projects/${workspace}`,
+        usage: {
+          totalTokens,
+          inputTokens: totalTokens * 0.8,
+          cachedInputTokens: totalTokens * 0.2,
+          outputTokens: totalTokens * 0.15,
+          reasoningOutputTokens: totalTokens * 0.05,
+        },
+      }),
+    );
+    getCodexOverviewMock.mockResolvedValue({ ...overview, dailyUsage });
+    render(<App />);
+    await screen.findByText("Scope: All workspaces");
+    const usagePanel = await openDashboardTab("Usage");
+
+    const periods = [
+      {
+        button: "7D",
+        total: "5.0K",
+        average: "2.5K",
+        peak: "4.0K",
+        active: "2",
+        mix: [4000, 1000, 750, 250],
+        ranking: [["beta", "3.0K"], ["alpha", "2.0K"]],
+        points: 7,
+        start: "2026-03-16",
+        activePoints: [["2026-03-16", 1000], ["2026-03-22", 4000]],
+      },
+      {
+        button: "30D",
+        total: "12K",
+        average: "2.9K",
+        peak: "6.0K",
+        active: "4",
+        mix: [9200, 2300, 1725, 575],
+        ranking: [["alpha", "8.0K"], ["beta", "3.5K"]],
+        points: 30,
+        start: "2026-02-21",
+        activePoints: [
+          ["2026-02-21", 6000],
+          ["2026-03-15", 500],
+          ["2026-03-16", 1000],
+          ["2026-03-22", 4000],
+        ],
+      },
+      {
+        button: "All",
+        total: "22K",
+        average: "4.3K",
+        peak: "10K",
+        active: "5",
+        mix: [17200, 4300, 3225, 1075],
+        ranking: [["legacy", "10K"], ["alpha", "8.0K"], ["beta", "3.5K"]],
+        points: 5,
+        start: "2026-02-08",
+        activePoints: [
+          ["2026-02-08", 10000],
+          ["2026-02-21", 6000],
+          ["2026-03-15", 500],
+          ["2026-03-16", 1000],
+          ["2026-03-22", 4000],
+        ],
+      },
+    ];
+
+    for (const period of periods) {
+      fireEvent.click(usagePanel.getByRole("button", { name: period.button }));
+      expectMetric(usagePanel.getByText("Total tokens"), period.total);
+      expectMetric(usagePanel.getByText("Avg / active day"), period.average);
+      expectMetric(usagePanel.getByText("Peak day"), period.peak);
+      expectMetric(usagePanel.getByText("Active days"), period.active);
+
+      const mix = within(usagePanel.getByText("Token mix").parentElement!.parentElement!);
+      ["Input", "Cached input", "Output", "Reasoning output"].forEach((label, index) => {
+        expectMetric(mix.getByText(label), period.mix[index].toLocaleString());
+      });
+
+      const ranking = within(usagePanel.getByText("Workspace usage").parentElement!.parentElement!);
+      const rankedLabels = ranking.getAllByText(/^projects\//);
+      expect(rankedLabels.map((label) => label.textContent)).toEqual(
+        period.ranking.map(([workspace]) => `projects/${workspace}`),
+      );
+      rankedLabels.forEach((label, index) => {
+        const row = within(label.parentElement!.parentElement!);
+        expect(row.getByText(period.ranking[index][1])).toBeVisible();
+      });
+
+      const chart = JSON.parse(usagePanel.getByTestId("area-chart").dataset.chart!) as {
+        date: string;
+        totalTokens: number;
+      }[];
+      expect(chart).toHaveLength(period.points);
+      expect(chart[0].date).toBe(period.start);
+      expect(chart.filter((point) => point.totalTokens > 0).map((point) => [point.date, point.totalTokens]))
+        .toEqual(period.activePoints);
+      expect(chart.at(-1)).toMatchObject({
+        date: "2026-03-22",
+        inputTokens: 3200,
+        cachedInputTokens: 800,
+        outputTokens: 600,
+        reasoningOutputTokens: 200,
+      });
+    }
+  });
+
+  it("shows zero-filled overview metrics and empty Usage and Sessions states", async () => {
+    getCodexOverviewMock.mockResolvedValue({
+      ...overview,
+      sessions: [],
+      dailyUsage: [],
+      latestSession: null,
+      totals: createUsageTotals(0),
+      lastTurnTotals: createUsageTotals(0),
+    });
+    render(<App />);
+
+    expectMetric(await screen.findByText("Today tokens"), "0");
+    expectMetric(screen.getByText("7-day total"), "0");
+    expectMetric(screen.getByText("Daily average"), "0");
+    expectMetric(screen.getByText("Peak day"), "0");
+    expectMetric(screen.getByText("Latest model"), "-");
+    expectMetric(screen.getByText("Latest workspace"), "-");
+    expect(screen.getByText("No recent session detected yet.")).toBeVisible();
+
+    const overviewChart = JSON.parse(screen.getByTestId("area-chart").dataset.chart!);
+    expect(overviewChart).toHaveLength(7);
+    expect(overviewChart).toEqual(Array.from({ length: 7 }, () => expect.objectContaining({ dailyTokens: 0 })));
+    expect(screen.queryByText("No daily usage found.")).not.toBeInTheDocument();
+
+    const usagePanel = await openDashboardTab("Usage");
+    fireEvent.click(usagePanel.getByRole("button", { name: "All" }));
+    for (const label of ["Total tokens", "Avg / active day", "Peak day", "Active days"]) {
+      expectMetric(usagePanel.getByText(label), "0");
+    }
+    expect(usagePanel.getByText("No usage data available for this period.")).toBeVisible();
+    expect(usagePanel.getByText("No workspace usage found.")).toBeVisible();
+    expect(usagePanel.getByText("No session comparison data available.")).toBeVisible();
+
+    const sessionsPanel = await openDashboardTab("Sessions");
+    expect(sessionsPanel.getByText("No sessions found for the selected workspace.")).toBeVisible();
   });
 
   it("uses a narrow-width listbox selector in panel mode and keeps the active scope visible", async () => {
