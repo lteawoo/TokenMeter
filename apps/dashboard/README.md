@@ -61,7 +61,8 @@ The desktop app also creates a menu bar icon:
 
 - Left click opens the compact summary window
 - `Open Dashboard` restores and focuses the window
-- `Refresh` asks the frontend to reload overview data
+- `Refresh Tray` refreshes the menu bar status directly without reloading windows
+- `Check for Updates` checks GitHub Releases for a newer version
 - `Quit TokenMeter` exits the app
 
 Desktop settings are available from both the dashboard and the compact panel. They control:

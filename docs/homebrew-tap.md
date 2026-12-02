@@ -20,7 +20,7 @@ brew upgrade --cask tokenmeter
 ```
 
 This keeps the app source repository and the Homebrew packaging repository separate.
-The current repository includes a ready-to-publish cask at [packaging/homebrew/Casks/tokenmeter.rb](/Users/twlee/projects/TokenMeter/packaging/homebrew/Casks/tokenmeter.rb).
+The current repository includes a ready-to-publish cask at [packaging/homebrew/Casks/tokenmeter.rb](../packaging/homebrew/Casks/tokenmeter.rb).
 The tap repository is now published at `lteawoo/homebrew-tokenmeter`.
 
 ## Why A Separate Tap Repo
@@ -41,8 +41,8 @@ homebrew-tokenmeter/
 
 ## Current Cask
 
-The current cask lives at [packaging/homebrew/Casks/tokenmeter.rb](/Users/twlee/projects/TokenMeter/packaging/homebrew/Casks/tokenmeter.rb).
-It points at the published `v0.1.2` DMG asset and includes the current SHA256.
+The current cask lives at [packaging/homebrew/Casks/tokenmeter.rb](../packaging/homebrew/Casks/tokenmeter.rb).
+It points at the latest published GitHub Release DMG asset and its SHA256.
 
 ## Notes For The Cask
 

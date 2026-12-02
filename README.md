@@ -1,7 +1,7 @@
 # TokenMeter
 
-TokenMeter is a local-first desktop app for understanding Codex usage on your machine.
-It turns local session data into a compact menu bar view and a richer dashboard, so you can see where your sessions are going without sending that data to an external hosted service.
+TokenMeter is a local-first macOS desktop app for tracking Codex and Antigravity usage on your machine.
+It reads local session logs into a compact menu bar view and a desktop dashboard without sending usage data to an external hosted service.
 
 <p align="center">
   <img src="./docs/menu-bar.png" alt="TokenMeter menu bar popover" width="31%" />
@@ -9,25 +9,26 @@ It turns local session data into a compact menu bar view and a richer dashboard,
 </p>
 
 <p align="center">
-  Compact menu bar check-ins and a richer desktop dashboard.
+  Compact menu bar check-ins and a desktop dashboard.
 </p>
 
 ## Why TokenMeter
 
-- See recent Codex activity at a glance from the menu bar
-- Open a dashboard with overview cards, charts, and a session ledger
-- Filter by workspace to understand where usage is concentrated
-- Keep the workflow local-first, with data access and UI running on your machine
+- Track Codex, Antigravity, or both together in the **All** view
+- Filter by workspace to combine usage across providers working in the same directory
+- Compare token trends, provider share, and recent sessions in the dashboard
+- Configure the menu bar independently by source (`All`, `Codex`, or `Antigravity`), metric (`5H`, `Weekly`, `Both`, or `Today`), and style (`Icon + text` with per-source monochrome template icons, or `Text only`)
+- Keep all data access and UI local to your machine
 
 ## What It Feels Like
 
-TokenMeter is designed as a lightweight developer utility rather than a heavy analytics product.
-The compact surface is meant for quick checks. The dashboard is there when you want more context, trends, and session-level detail.
+TokenMeter is a lightweight developer utility rather than a hosted analytics service.
+Use the menu bar popover for quick check-ins and the dashboard window for daily trends, provider mix, and session-level detail.
 
 ## Requirements
 
 - macOS
-- Local Codex usage data on the same machine
+- Local Codex (`~/.codex/sessions`) or Antigravity (`~/.gemini/antigravity-cli`) usage data on the same machine
 
 ## Installation
 
@@ -90,6 +91,7 @@ This starts the local desktop runtime for development.
 ## Notes
 
 - TokenMeter is a desktop application, not an externally hosted web app
-- The browser-based UI path exists to support local development and debugging
+- The browser-based UI path exists for local development and debugging (`apps/dashboard/README.md`)
+- Antigravity tracking reads local `transcript.jsonl` and `conversation_summaries.db` files; plan rate-limit percentages are currently shown for Codex only
 - The Homebrew tap repository is `lteawoo/homebrew-tokenmeter`
-- Release planning and distribution details live in [docs/release-strategy.md](/Users/twlee/projects/TokenMeter/docs/release-strategy.md)
+- Release planning and distribution details live in [docs/release-strategy.md](./docs/release-strategy.md)
