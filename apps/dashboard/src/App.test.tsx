@@ -375,16 +375,15 @@ describe("App workspace scope selection", () => {
 
     expect(screen.getByText(/v\d+\.\d+\.\d+ · CHECK UPDATES/)).toBeInTheDocument();
 
-    const memeplateRadio = await screen.findByRole("radio", {
-      name: /projects\/memeplate/i,
-    });
-    fireEvent.click(memeplateRadio);
+    const scope = await screen.findByRole("button", { name: /Workspace scope/ });
+    fireEvent.click(scope);
+    fireEvent.click(screen.getByRole("option", { name: /projects\/memeplate/i }));
 
     await waitFor(() => {
       expect(screen.getByText("Sessions: 2")).toBeInTheDocument();
     });
 
-    expect(memeplateRadio).toHaveAttribute("aria-checked", "true");
+    expect(scope).toHaveAccessibleName(/projects\/memeplate/);
     expect(screen.getByText("Scope: projects/memeplate")).toBeInTheDocument();
     expect(screen.getAllByText("3,500").length).toBeGreaterThan(0);
 
@@ -723,7 +722,9 @@ describe("App workspace scope selection", () => {
     expect(within(latestHeader).getByText("Antigravity")).toBeVisible();
     expect(within(latestHeader.parentElement!).getByText("gemini-3.1-pro")).toBeVisible();
 
-    const sharedOption = screen.getByRole("radio", { name: /projects\/memeplate/ });
+    const scope = screen.getByRole("button", { name: /Workspace scope/ });
+    fireEvent.click(scope);
+    const sharedOption = screen.getByRole("option", { name: /projects\/memeplate/ });
     expect(within(sharedOption).getByText(/^2 sessions/)).toBeVisible();
     fireEvent.click(sharedOption);
     expect(screen.getByTestId("area-chart").dataset.chart).toContain('"dailyTokens":4000');
@@ -738,14 +739,16 @@ describe("App workspace scope selection", () => {
     fireEvent.click(usage.getByRole("button", { name: "30D" }));
     expect(mix.getAllByText("3,000 tokens · 50.0%")).toHaveLength(2);
 
-    const otherOption = screen.getByRole("radio", { name: /projects\/gemini-work/ });
+    fireEvent.click(scope);
+    const otherOption = screen.getByRole("option", { name: /projects\/gemini-work/ });
     fireEvent.click(otherOption);
     expect(mix.getByText("1,000 tokens · 100.0%")).toBeVisible();
     expect(mix.getByText("0 tokens · 0.0%")).toBeVisible();
     expect(screen.queryByText("5h plan limit")).toBeNull();
     expect(screen.queryByText("Weekly plan limit")).toBeNull();
 
-    fireEvent.click(sharedOption);
+    fireEvent.click(scope);
+    fireEvent.click(screen.getByRole("option", { name: /projects\/memeplate/ }));
     const sessions = await openDashboardTab("Sessions");
     const antigravityRow = within(sessions.getByRole("row", { name: /gemini-3\.1-pro/ }));
     const codexRow = within(sessions.getByRole("row", { name: /gpt-5\.4/ }));
@@ -876,6 +879,8 @@ describe("App workspace scope selection", () => {
     render(<App />);
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const settings = within(screen.getByRole("dialog", { name: "Settings" }));
+    expect(settings.getByLabelText("Antigravity root")).not.toBeVisible();
+    fireEvent.click(settings.getByText("Data paths"));
     expect(settings.getByLabelText("Antigravity root")).toBeDisabled();
     expect(settings.getByText(/TOKENMETER_ANTIGRAVITY_ROOT/)).toBeVisible();
     await screen.findByText("90%", { exact: true });
@@ -895,6 +900,7 @@ describe("App workspace scope selection", () => {
 
     fireEvent.click(screen.getByLabelText("5H"));
 
+    fireEvent.click(screen.getByText("Data paths"));
     const codexRootInput = screen.getByLabelText("Codex root");
     fireEvent.change(codexRootInput, {
       target: { value: "/Users/twlee/projects/.codex" },

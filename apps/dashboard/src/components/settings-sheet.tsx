@@ -159,73 +159,6 @@ export function SettingsSheet({
           }
         >
           <div className={compact ? "grid gap-4 overflow-y-auto pr-1" : "grid gap-6 overflow-y-auto pr-1"}>
-            <div className="grid gap-2">
-              <label
-                className="text-xs uppercase tracking-[0.18em] text-muted-foreground"
-                htmlFor="codex-root-path"
-              >
-                Codex root
-              </label>
-              <input
-                className="h-11 rounded-xl border border-border/70 bg-background px-3 text-sm text-foreground outline-none transition focus:border-ring"
-                disabled={runtimeKind !== "desktop"}
-                id="codex-root-path"
-                onChange={(event) =>
-                  onChange({
-                    ...settings,
-                    codexRootPath: event.target.value,
-                  })
-                }
-                placeholder="~/.codex"
-                value={settings.codexRootPath}
-              />
-              <p className="text-xs text-muted-foreground">
-                {runtimeKind === "desktop"
-                  ? "Choose the Codex data directory or its sessions subdirectory."
-                  : "Browser preview does not persist this path. Use TOKENMETER_CODEX_ROOT as the Codex root in the local server environment instead."}
-              </p>
-            </div>
-
-            <div className="grid gap-2">
-              <label
-                className="text-xs uppercase tracking-[0.18em] text-muted-foreground"
-                htmlFor="antigravity-root-path"
-              >
-                Antigravity root
-              </label>
-              <input
-                aria-describedby="antigravity-root-path-help"
-                className="h-11 rounded-xl border border-border/70 bg-background px-3 text-sm text-foreground outline-none transition focus:border-ring"
-                disabled={runtimeKind !== "desktop"}
-                id="antigravity-root-path"
-                onChange={(event) =>
-                  onChange({
-                    ...settings,
-                    antigravityRootPath: event.target.value,
-                  })
-                }
-                placeholder="~/.gemini/antigravity-cli"
-                value={settings.antigravityRootPath}
-              />
-              <p className="text-xs text-muted-foreground" id="antigravity-root-path-help">
-                {runtimeKind === "desktop"
-                  ? "Choose the Antigravity data directory or its brain subdirectory."
-                  : "Set TOKENMETER_ANTIGRAVITY_ROOT in the local server environment."}
-              </p>
-            </div>
-
-            <OptionGroup
-              legend="Theme"
-              onChange={(themeMode) =>
-                onChange({
-                  ...settings,
-                  themeMode,
-                })
-              }
-              options={THEME_OPTIONS}
-              value={settings.themeMode}
-            />
-
             <OptionGroup
               legend="Tray source"
               onChange={(trayProvider) =>
@@ -260,6 +193,78 @@ export function SettingsSheet({
               }))}
               value={trayMetricMode}
             />
+
+            <OptionGroup
+              legend="Theme"
+              onChange={(themeMode) =>
+                onChange({
+                  ...settings,
+                  themeMode,
+                })
+              }
+              options={THEME_OPTIONS}
+              value={settings.themeMode}
+            />
+
+            <details className="rounded-xl border border-border/70 p-3">
+              <summary className="cursor-pointer text-sm font-medium">Data paths</summary>
+              <div className="mt-4 grid gap-4">
+                <div className="grid gap-2">
+                  <label
+                    className="text-xs uppercase tracking-[0.18em] text-muted-foreground"
+                    htmlFor="codex-root-path"
+                  >
+                    Codex root
+                  </label>
+                  <input
+                    className="h-11 rounded-xl border border-border/70 bg-background px-3 text-sm text-foreground outline-none transition focus:border-ring"
+                    disabled={runtimeKind !== "desktop"}
+                    id="codex-root-path"
+                    onChange={(event) =>
+                      onChange({
+                        ...settings,
+                        codexRootPath: event.target.value,
+                      })
+                    }
+                    placeholder="~/.codex"
+                    value={settings.codexRootPath}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {runtimeKind === "desktop"
+                      ? "Choose the Codex data directory or its sessions subdirectory."
+                      : "Browser preview does not persist this path. Use TOKENMETER_CODEX_ROOT as the Codex root in the local server environment instead."}
+                  </p>
+                </div>
+
+                <div className="grid gap-2">
+                  <label
+                    className="text-xs uppercase tracking-[0.18em] text-muted-foreground"
+                    htmlFor="antigravity-root-path"
+                  >
+                    Antigravity root
+                  </label>
+                  <input
+                    aria-describedby="antigravity-root-path-help"
+                    className="h-11 rounded-xl border border-border/70 bg-background px-3 text-sm text-foreground outline-none transition focus:border-ring"
+                    disabled={runtimeKind !== "desktop"}
+                    id="antigravity-root-path"
+                    onChange={(event) =>
+                      onChange({
+                        ...settings,
+                        antigravityRootPath: event.target.value,
+                      })
+                    }
+                    placeholder="~/.gemini/antigravity-cli"
+                    value={settings.antigravityRootPath}
+                  />
+                  <p className="text-xs text-muted-foreground" id="antigravity-root-path-help">
+                    {runtimeKind === "desktop"
+                      ? "Choose the Antigravity data directory or its brain subdirectory."
+                      : "Set TOKENMETER_ANTIGRAVITY_ROOT in the local server environment."}
+                  </p>
+                </div>
+              </div>
+            </details>
 
             {error ? (
               <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">

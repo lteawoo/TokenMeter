@@ -8,7 +8,7 @@ import {
   FolderCode,
   Gauge,
   RefreshCw,
-  Settings2,
+  Settings,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
@@ -43,7 +43,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { ProviderSwitcher } from "@/components/provider-switcher";
-import { DashboardWorkspaceSelector } from "@/components/workspace-scope-selectors";
+import { WorkspaceSelector } from "@/components/workspace-scope-selectors";
 import type { useTokenMeterRuntime } from "@/hooks/use-tokenmeter-runtime";
 import {
   type buildUsagePeriodMetrics,
@@ -175,7 +175,7 @@ type DashboardViewProps = {
   >;
   metrics: ScopedUsageMetrics;
   providerSwitcher: ComponentProps<typeof ProviderSwitcher>;
-  workspaceSelector: ComponentProps<typeof DashboardWorkspaceSelector>;
+  workspaceSelector: ComponentProps<typeof WorkspaceSelector>;
   usagePeriod: UsagePeriod;
   usageMetrics: ReturnType<typeof buildUsagePeriodMetrics>;
   onUsagePeriodChange: (period: UsagePeriod) => void;
@@ -265,8 +265,8 @@ export function DashboardView({
             </Tooltip>
           </div>
           <section className="overflow-hidden rounded-3xl border border-border/70 bg-card/75 p-6 shadow-2xl shadow-black/20 backdrop-blur md:p-8">
-            <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
-              <div className="max-w-3xl space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-3">
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center gap-2.5 md:gap-3">
                     <img
@@ -310,69 +310,73 @@ export function DashboardView({
                 <ProviderSwitcher {...providerSwitcher} />
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2 lg:w-[22rem]">
-                {latestRateLimitSession?.primaryRateLimit && (
-                  <Card className="border-border/80 bg-secondary/60">
-                    <CardContent className="flex items-center gap-3 p-4">
-                      <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
-                        <ShieldCheck className="size-4" />
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                          5h plan limit{rateLimitSuffix}
-                        </p>
-                        <p className="font-mono text-xl font-semibold">
-                          {formatRateLimitRemainingPercent(
-                            latestRateLimitSession.primaryRateLimit.usedPercent,
-                          )}
-                        </p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-                {latestRateLimitSession?.secondaryRateLimit && (
-                  <Card className="border-border/80 bg-secondary/60">
-                    <CardContent className="flex items-center gap-3 p-4">
-                      <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
-                        <Clock3 className="size-4" />
-                      </div>
-                      <div>
-                        <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                          Weekly plan limit{rateLimitSuffix}
-                        </p>
-                        <p className="font-mono text-xl font-semibold">
-                          {formatRateLimitRemainingPercent(
-                            latestRateLimitSession.secondaryRateLimit.usedPercent,
-                          )}
-                        </p>
-                      </div>
-                    </CardContent>
-                  </Card>
-                )}
-                <Button
-                  variant="outline"
-                  className="h-11 justify-between border-border/80 bg-background/55 font-mono sm:col-span-1"
-                  onClick={() => {
-                    void triggerManualOverviewRefresh();
-                  }}
-                  disabled={refreshControlPending}
-                >
-                  Refresh
-                  <RefreshCw className={`size-4 ${refreshControlPending ? "animate-spin" : ""}`} />
-                </Button>
-                <Button
-                  variant="outline"
-                  className="h-11 justify-between border-border/80 bg-background/55 font-mono sm:col-span-1"
-                  onClick={openSettings}
-                  type="button"
-                >
-                  Settings
-                  <Settings2 className="size-4" />
-                </Button>
+              <div className="flex shrink-0 flex-col items-end gap-4">
+                <div className="flex gap-2">
+                  <Button
+                    variant="outline"
+                    className="h-9 gap-2 border-border/80 bg-background/55 font-mono sm:col-span-1"
+                    onClick={() => {
+                      void triggerManualOverviewRefresh();
+                    }}
+                    disabled={refreshControlPending}
+                  >
+                    Refresh
+                    <RefreshCw className={`size-4 ${refreshControlPending ? "animate-spin" : ""}`} />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="h-9 gap-2 border-border/80 bg-background/55 font-mono sm:col-span-1"
+                    onClick={openSettings}
+                    type="button"
+                  >
+                    Settings
+                    <Settings className="size-4" />
+                  </Button>
+                </div>
+                <div className="flex flex-wrap justify-end gap-2">
+                  {latestRateLimitSession?.primaryRateLimit && (
+                    <Card className="border-border/80 bg-secondary/60">
+                      <CardContent className="flex items-center gap-3 p-4">
+                        <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
+                          <ShieldCheck className="size-4" />
+                        </div>
+                        <div>
+                          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+                            5h plan limit{rateLimitSuffix}
+                          </p>
+                          <p className="font-mono text-xl font-semibold">
+                            {formatRateLimitRemainingPercent(
+                              latestRateLimitSession.primaryRateLimit.usedPercent,
+                            )}
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+                  {latestRateLimitSession?.secondaryRateLimit && (
+                    <Card className="border-border/80 bg-secondary/60">
+                      <CardContent className="flex items-center gap-3 p-4">
+                        <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
+                          <Clock3 className="size-4" />
+                        </div>
+                        <div>
+                          <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+                            Weekly plan limit{rateLimitSuffix}
+                          </p>
+                          <p className="font-mono text-xl font-semibold">
+                            {formatRateLimitRemainingPercent(
+                              latestRateLimitSession.secondaryRateLimit.usedPercent,
+                            )}
+                          </p>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  )}
+                </div>
               </div>
             </div>
             {workspaceSelector.summaries.length ? (
-              <DashboardWorkspaceSelector {...workspaceSelector} />
+              <div className="mt-4 max-w-md"><WorkspaceSelector {...workspaceSelector} /></div>
             ) : null}
           </section>
 
