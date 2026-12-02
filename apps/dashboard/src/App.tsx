@@ -103,104 +103,28 @@ import {
   saveAppSettings,
 } from "@/lib/codex-overview";
 import {
+  buildScopedUsageMetrics,
+  buildUsagePeriodMetrics,
+  formatCompactTokenNumber,
+  formatModelLabel,
+  formatNumber,
+  formatPercent,
+  formatRemainingPercent,
+  formatSharePercent,
+  formatShortDateKey,
+  formatTime,
+  getDateKeyFromIso,
+  getProviderLabel,
+  getRemainingPercent,
+  USAGE_PERIOD_OPTIONS,
+  type UsagePeriod,
+} from "@/lib/usage-metrics";
+import {
   ALL_WORKSPACES_VALUE,
   buildWorkspaceScopeSummaries,
   getWorkspaceLabel,
   getWorkspaceValue,
 } from "@/lib/workspace-scope";
-
-function formatNumber(value: number | null | undefined) {
-  return (value ?? 0).toLocaleString();
-}
-
-function formatCompactTokenNumber(value: number | null | undefined) {
-  const numericValue = value ?? 0;
-  const absValue = Math.abs(numericValue);
-
-  if (absValue >= 1_000_000) {
-    const compactValue = numericValue / 1_000_000;
-    return `${compactValue >= 10 ? compactValue.toFixed(0) : compactValue.toFixed(1)}M`;
-  }
-
-  if (absValue >= 1_000) {
-    const compactValue = numericValue / 1_000;
-    return `${compactValue >= 10 ? compactValue.toFixed(0) : compactValue.toFixed(1)}K`;
-  }
-
-  return numericValue.toLocaleString();
-}
-
-function formatPercent(value: number | null | undefined) {
-  return `${Math.round(value ?? 0)}%`;
-}
-
-function formatRemainingPercent(value: number | null | undefined) {
-  return `${Math.max(0, 100 - Math.round(value ?? 0))}%`;
-}
-
-function formatSharePercent(value: number | null | undefined) {
-  return `${(value ?? 0).toFixed(1)}%`;
-}
-
-function getRemainingPercent(value: number | null | undefined) {
-  return Math.max(0, 100 - Math.round(value ?? 0));
-}
-
-function formatTime(value: string | null | undefined) {
-  if (!value) {
-    return "-";
-  }
-
-  return new Intl.DateTimeFormat("ko-KR", {
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(value));
-}
-
-function formatDateKey(value: Date) {
-  const year = value.getFullYear();
-  const month = `${value.getMonth() + 1}`.padStart(2, "0");
-  const day = `${value.getDate()}`.padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
-
-function getDateKeyFromIso(value: string | null | undefined) {
-  const parsed = value ? new Date(value) : new Date();
-
-  return formatDateKey(Number.isNaN(parsed.getTime()) ? new Date() : parsed);
-}
-
-function getDateWindowKeys(todayKey: string, dayCount: number) {
-  const today = new Date(`${todayKey}T00:00:00`);
-
-  return Array.from({ length: dayCount }, (_, index) => {
-    const date = new Date(today);
-    date.setDate(today.getDate() - (dayCount - 1 - index));
-    return formatDateKey(date);
-  });
-}
-
-function formatShortDateKey(value: string) {
-  const [, month, day] = value.split("-");
-
-  return month && day ? `${month}/${day}` : value;
-}
-
-function formatModelLabel(session: Pick<CodexSessionSummary, "model" | "effort"> | null) {
-  if (!session?.model) {
-    return "-";
-  }
-
-  if (!session.effort) {
-    return session.model;
-  }
-
-  return `${session.model} · ${session.effort}`;
-}
 
 function getDesktopView() {
   if (typeof window === "undefined") {
@@ -216,14 +140,6 @@ function shouldOpenSettingsFromQuery() {
   }
 
   return new URLSearchParams(window.location.search).get("settings") === "1";
-}
-
-function getProviderLabel(provider: CodexOverview["provider"] | null | undefined) {
-  if (!provider) {
-    return "Codex";
-  }
-
-  return provider.charAt(0).toUpperCase() + provider.slice(1);
 }
 
 const LOGO_ICON_SRC = "/logo-icon.png";
@@ -465,146 +381,8 @@ function SessionDetailRow({
   );
 }
 
-type UsagePeriod = "7d" | "30d" | "all";
-
-const USAGE_PERIOD_OPTIONS: Array<{ label: string; value: UsagePeriod }> = [
-  { label: "7D", value: "7d" },
-  { label: "30D", value: "30d" },
-  { label: "All", value: "all" },
-];
-
-const ZERO_USAGE_TOTALS: CodexOverview["totals"] = {
-  inputTokens: 0,
-  cachedInputTokens: 0,
-  outputTokens: 0,
-  reasoningOutputTokens: 0,
-  totalTokens: 0,
-};
 const EMPTY_SESSIONS: CodexSessionSummary[] = [];
 const EMPTY_DAILY_USAGE: DailyUsageSummary[] = [];
-
-function addUsageTotals(
-  left: CodexOverview["totals"],
-  right: CodexSessionSummary["totalUsage"] | CodexSessionSummary["lastUsage"],
-) {
-  if (!right) {
-    return left;
-  }
-
-  return {
-    inputTokens: left.inputTokens + right.inputTokens,
-    cachedInputTokens: left.cachedInputTokens + right.cachedInputTokens,
-    outputTokens: left.outputTokens + right.outputTokens,
-    reasoningOutputTokens:
-      left.reasoningOutputTokens + right.reasoningOutputTokens,
-    totalTokens: left.totalTokens + right.totalTokens,
-  };
-}
-
-function getDailyWorkspaceValue(record: DailyUsageSummary) {
-  return record.cwd ?? record.filePath ?? "";
-}
-
-function getUsagePeriodStartDate(todayKey: string, period: UsagePeriod) {
-  if (period === "all") {
-    return null;
-  }
-
-  const dayCount = period === "30d" ? 30 : 7;
-  return getDateWindowKeys(todayKey, dayCount)[0] ?? todayKey;
-}
-
-function filterDailyUsageByPeriod(
-  records: DailyUsageSummary[],
-  todayKey: string,
-  period: UsagePeriod,
-) {
-  const startDate = getUsagePeriodStartDate(todayKey, period);
-
-  if (!startDate) {
-    return records;
-  }
-
-  return records.filter(
-    (record) => record.date >= startDate && record.date <= todayKey,
-  );
-}
-
-function createEmptyDailyUsagePoint(todayKey: string) {
-  return {
-    date: todayKey,
-    label: formatShortDateKey(todayKey),
-    dailyTokens: 0,
-    totalTokens: 0,
-    inputTokens: 0,
-    cachedInputTokens: 0,
-    outputTokens: 0,
-    reasoningOutputTokens: 0,
-  };
-}
-
-function aggregateDailyUsageForPeriod(
-  records: DailyUsageSummary[],
-  todayKey: string,
-  period: UsagePeriod,
-) {
-  const usageByDate = new Map<string, CodexOverview["totals"]>();
-
-  records.forEach((record) => {
-    usageByDate.set(
-      record.date,
-      addUsageTotals(usageByDate.get(record.date) ?? ZERO_USAGE_TOTALS, record.usage),
-    );
-  });
-
-  const dateKeys =
-    period === "all"
-      ? Array.from(usageByDate.keys()).sort()
-      : getDateWindowKeys(todayKey, period === "30d" ? 30 : 7);
-
-  return dateKeys.map((date) => ({
-    date,
-    label: formatShortDateKey(date),
-    dailyTokens: usageByDate.get(date)?.totalTokens ?? 0,
-    totalTokens: usageByDate.get(date)?.totalTokens ?? 0,
-    inputTokens: usageByDate.get(date)?.inputTokens ?? 0,
-    cachedInputTokens: usageByDate.get(date)?.cachedInputTokens ?? 0,
-    outputTokens: usageByDate.get(date)?.outputTokens ?? 0,
-    reasoningOutputTokens: usageByDate.get(date)?.reasoningOutputTokens ?? 0,
-  }));
-}
-
-function aggregateWorkspaceUsage(records: DailyUsageSummary[]) {
-  const usageByWorkspace = new Map<
-    string,
-    { label: string; sessionCount: number; usage: CodexOverview["totals"] }
-  >();
-
-  records.forEach((record) => {
-    const workspaceValue = getDailyWorkspaceValue(record);
-    const key = workspaceValue || "unknown";
-    const existing = usageByWorkspace.get(key);
-
-    if (existing) {
-      usageByWorkspace.set(key, {
-        ...existing,
-        sessionCount: existing.sessionCount + record.sessionCount,
-        usage: addUsageTotals(existing.usage, record.usage),
-      });
-      return;
-    }
-
-    usageByWorkspace.set(key, {
-      label: workspaceValue ? getWorkspaceLabel(workspaceValue) : "Unknown",
-      sessionCount: record.sessionCount,
-      usage: addUsageTotals(ZERO_USAGE_TOTALS, record.usage),
-    });
-  });
-
-  return Array.from(usageByWorkspace.entries())
-    .map(([value, summary]) => ({ value, ...summary }))
-    .sort((left, right) => right.usage.totalTokens - left.usage.totalTokens);
-}
 
 function App() {
   const [overview, setOverview] = useState<CodexOverview | null>(null);
@@ -1067,132 +845,49 @@ function App() {
     }
   }, [selectedWorkspace, workspaceSummaries]);
 
-  const filteredSessions = useMemo(() => {
-    if (selectedWorkspace === ALL_WORKSPACES_VALUE) {
-      return sessions;
-    }
-
-    return sessions.filter(
-      (session) => getWorkspaceValue(session) === selectedWorkspace,
-    );
-  }, [selectedWorkspace, sessions]);
-
-  const latest = filteredSessions[0] ?? null;
   const todayKey = getDateKeyFromIso(overview?.generatedAt);
   const dailyUsageRecords = overview?.dailyUsage ?? EMPTY_DAILY_USAGE;
-  const filteredDailyUsageRecords = useMemo(() => {
-    if (selectedWorkspace === ALL_WORKSPACES_VALUE) {
-      return dailyUsageRecords;
-    }
-
-    return dailyUsageRecords.filter(
-      (record) => getDailyWorkspaceValue(record) === selectedWorkspace,
-    );
-  }, [dailyUsageRecords, selectedWorkspace]);
-  const dailyChartData = useMemo(
-    () => aggregateDailyUsageForPeriod(filteredDailyUsageRecords, todayKey, "7d"),
-    [filteredDailyUsageRecords, todayKey],
+  const {
+    filteredSessions,
+    latest,
+    filteredDailyUsageRecords,
+    dailyChartData,
+    todayDailyUsage,
+    todayUsage,
+    sevenDayTotal,
+    dailyAverage,
+    peakDay,
+    selectedWorkspaceLabel,
+    selectedWorkspaceScopeDetail,
+    topSessionChartData,
+  } = useMemo(
+    () => buildScopedUsageMetrics({
+      sessions,
+      dailyUsageRecords,
+      workspaceSummaries,
+      selectedWorkspace,
+      todayKey,
+    }),
+    [sessions, dailyUsageRecords, workspaceSummaries, selectedWorkspace, todayKey],
   );
-  const usagePeriodRecords = useMemo(
-    () =>
-      filterDailyUsageByPeriod(
-        filteredDailyUsageRecords,
-        todayKey,
-        usagePeriod,
-      ),
+  const {
+    usageChartData,
+    usagePeriodTotals,
+    usageActiveDays,
+    usagePeriodAverage,
+    usagePeakDay,
+    workspaceUsageRanking,
+  } = useMemo(
+    () => buildUsagePeriodMetrics(filteredDailyUsageRecords, todayKey, usagePeriod),
     [filteredDailyUsageRecords, todayKey, usagePeriod],
   );
-  const usageChartData = useMemo(
-    () =>
-      aggregateDailyUsageForPeriod(
-        usagePeriodRecords,
-        todayKey,
-        usagePeriod,
-      ),
-    [todayKey, usagePeriod, usagePeriodRecords],
-  );
-  const usagePeriodTotals = useMemo(
-    () =>
-      usagePeriodRecords.reduce(
-        (acc, record) => addUsageTotals(acc, record.usage),
-        ZERO_USAGE_TOTALS,
-      ),
-    [usagePeriodRecords],
-  );
-  const usageActiveDays = useMemo(
-    () =>
-      new Set(
-        usagePeriodRecords
-          .filter((record) => record.usage.totalTokens > 0)
-          .map((record) => record.date),
-      ).size,
-    [usagePeriodRecords],
-  );
-  const usagePeriodAverage = Math.round(
-    usagePeriodTotals.totalTokens / Math.max(usageActiveDays, 1),
-  );
-  const usagePeakDay = usageChartData.reduce(
-    (peak, record) => (record.totalTokens > peak.totalTokens ? record : peak),
-    usageChartData[0] ?? createEmptyDailyUsagePoint(todayKey),
-  );
-  const workspaceUsageRanking = useMemo(
-    () => aggregateWorkspaceUsage(usagePeriodRecords),
-    [usagePeriodRecords],
-  );
-  const todayDailyUsage = dailyChartData.at(-1) ?? createEmptyDailyUsagePoint(todayKey);
-  const todayUsage = todayDailyUsage.totalTokens;
-  const sevenDayTotal = dailyChartData.reduce(
-    (total, record) => total + record.totalTokens,
-    0,
-  );
-  const dailyAverage = Math.round(sevenDayTotal / dailyChartData.length);
-  const peakDay = dailyChartData.reduce(
-    (peak, record) => (record.totalTokens > peak.totalTokens ? record : peak),
-    dailyChartData[0] ?? createEmptyDailyUsagePoint(todayKey),
-  );
+
   const providerLabel = getProviderLabel(overview?.provider);
   const refreshControlPending = overviewPending || manualRefreshFeedback;
   const compactUpdateCardVisible = shouldShowCompactUpdateCard(appUpdateState);
   const primaryRemaining = getRemainingPercent(latest?.primaryRateLimit?.usedPercent);
   const secondaryRemaining = getRemainingPercent(
     latest?.secondaryRateLimit?.usedPercent,
-  );
-  const selectedWorkspaceSummary =
-    selectedWorkspace === ALL_WORKSPACES_VALUE
-      ? null
-      : workspaceSummaries.find((summary) => summary.value === selectedWorkspace) ?? null;
-  const selectedWorkspaceLabel =
-    selectedWorkspace === ALL_WORKSPACES_VALUE
-      ? "All workspaces"
-      : selectedWorkspaceSummary?.label ??
-        "Workspace";
-  const selectedWorkspaceScopeDetail =
-    selectedWorkspaceSummary === null
-      ? `${workspaceSummaries.length} workspace${workspaceSummaries.length === 1 ? "" : "s"}`
-      : `${selectedWorkspaceSummary.label} · ${selectedWorkspaceSummary.sessionCount} session${selectedWorkspaceSummary.sessionCount === 1 ? "" : "s"}`;
-
-  const topSessionChartData = useMemo(
-    () =>
-      [...filteredSessions]
-        .sort(
-          (left, right) =>
-            (right.totalUsage?.totalTokens ?? 0) -
-            (left.totalUsage?.totalTokens ?? 0),
-        )
-        .slice(0, 8)
-        .reverse()
-        .map((session) => ({
-          label: getWorkspaceLabel(getWorkspaceValue(session)),
-          totalTokens: session.totalUsage?.totalTokens ?? 0,
-          lastTurnTokens: session.lastUsage?.totalTokens ?? 0,
-          lastTurnShare:
-            (session.totalUsage?.totalTokens ?? 0) > 0
-              ? (((session.lastUsage?.totalTokens ?? 0) /
-                  (session.totalUsage?.totalTokens ?? 0)) *
-                  100)
-              : 0,
-        })),
-    [filteredSessions],
   );
 
   const chartConfig = {
