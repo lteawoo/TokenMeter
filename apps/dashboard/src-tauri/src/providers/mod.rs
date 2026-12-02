@@ -103,6 +103,7 @@ pub struct UsageOverview {
     generated_at: String,
     sessions_dir: String,
     latest_session: Option<SessionSummary>,
+    latest_rate_limit_session: Option<SessionSummary>,
     sessions: Vec<SessionSummary>,
     daily_usage: Vec<DailyUsageSummary>,
     totals: UsageTotals,
@@ -158,6 +159,7 @@ fn merge_provider_overviews(overviews: Vec<UsageOverview>, limit: usize) -> Usag
     sessions.sort_by_cached_key(|session| {
         std::cmp::Reverse(DateTime::parse_from_rfc3339(&session.updated_at).ok())
     });
+    let latest_rate_limit_session = sessions.iter().find(|s| s.primary_rate_limit.is_some() || s.secondary_rate_limit.is_some()).cloned();
     sessions.truncate(limit);
 
     let mut totals = UsageTotals::default();
@@ -170,13 +172,12 @@ fn merge_provider_overviews(overviews: Vec<UsageOverview>, limit: usize) -> Usag
     UsageOverview {
         provider: ProviderScope::All,
         capabilities: ProviderCapabilities {
-            rate_limits: sessions.iter().any(|session| {
-                session.primary_rate_limit.is_some() || session.secondary_rate_limit.is_some()
-            }),
+            rate_limits: latest_rate_limit_session.is_some(),
             reasoning_tokens: true,
         },
         generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         sessions_dir: sessions_dirs.join(", "),
+        latest_rate_limit_session,
         latest_session: sessions.first().cloned(),
         sessions,
         daily_usage: daily_usage.into_values().collect(),
@@ -190,7 +191,7 @@ pub(crate) fn format_tray_status(
     tray_metric_mode: TrayMetricMode,
     tray_presentation_mode: TrayPresentationMode,
 ) -> Option<String> {
-    if overview.provider == ProviderScope::Codex && tray_metric_mode != TrayMetricMode::Today {
+    if overview.provider != ProviderScope::Antigravity && tray_metric_mode != TrayMetricMode::Today {
         return format_codex_tray_status(overview, tray_metric_mode);
     }
 
@@ -249,7 +250,7 @@ fn format_codex_tray_status(
     overview: &UsageOverview,
     tray_metric_mode: TrayMetricMode,
 ) -> Option<String> {
-    let latest_session = overview.latest_session.as_ref();
+    let latest_session = overview.latest_rate_limit_session.as_ref();
     let five_hour_remaining =
         remaining_percent(latest_session.and_then(|session| session.primary_rate_limit.as_ref()));
     let weekly_remaining =
@@ -370,6 +371,7 @@ mod tests {
             capabilities: provider.capabilities(),
             generated_at: updated_at.into(),
             sessions_dir: "/tmp".into(),
+            latest_rate_limit_session: (provider == ProviderId::Codex).then(|| session.clone()),
             latest_session: Some(session.clone()),
             sessions: vec![session],
             daily_usage: vec![DailyUsageSummary {
@@ -406,15 +408,15 @@ mod tests {
         let limited = merge_provider_overviews(vec![codex, antigravity], 1);
         assert_eq!(limited.totals.total_tokens, 200);
         assert_eq!(limited.daily_usage.len(), 2);
-        assert!(!limited.capabilities.rate_limits);
+        assert!(limited.capabilities.rate_limits);
         assert_eq!(
             format_tray_status(
                 &limited,
-                TrayMetricMode::Weekly,
+                TrayMetricMode::FiveHour,
                 TrayPresentationMode::TextOnly
             )
             .as_deref(),
-            Some("ALL 1.2K")
+            Some("5H 100")
         );
         assert_eq!(
             format_tray_status(

@@ -63,6 +63,7 @@ export type UsageOverview = {
   capabilities: ProviderCapabilities;
   generatedAt: string;
   sessionsDir: string;
+  latestRateLimitSession?: SessionSummary | null;
   latestSession: SessionSummary | null;
   sessions: SessionSummary[];
   dailyUsage: DailyUsageSummary[];

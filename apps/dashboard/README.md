@@ -70,7 +70,7 @@ Desktop settings are available from both the dashboard and the compact panel. Th
 - Codex and Antigravity root paths for desktop overview loading
 - Theme mode (`system`, `dark`, or `light`)
 - Tray source (`All`, `Codex`, or `Antigravity`), independent of the dashboard and compact panel selection
-- Tray metric (`5H`, `Weekly`, `Both`, or `Today`) for Codex. All and Antigravity show the current local day’s token total.
+- Tray metric (`5H`, `Weekly`, `Both`, or `Today`) for Codex and All. All uses available Codex plan limits. Antigravity shows the current local day’s token total.
 - Tray presentation (`Icon + text` or `Text only`). Each source has its own monochrome menu bar icon.
 
 Build the desktop app with:

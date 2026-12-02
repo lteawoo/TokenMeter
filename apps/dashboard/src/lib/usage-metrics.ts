@@ -320,6 +320,7 @@ function getPeakDay(chartData: DailyChartPoint[], todayKey: string) {
 }
 
 export function buildScopedUsageMetrics({
+  overviewRateLimitSession,
   sessions,
   dailyUsageRecords,
   workspaceSummaries,
@@ -331,6 +332,7 @@ export function buildScopedUsageMetrics({
   workspaceSummaries: WorkspaceScopeSummary[];
   selectedWorkspace: string;
   todayKey: string;
+  overviewRateLimitSession?: SessionSummary | null;
 }): ScopedUsageMetrics {
   const allWorkspaces = selectedWorkspace === ALL_WORKSPACES_VALUE;
   const filteredSessions = allWorkspaces
@@ -340,7 +342,8 @@ export function buildScopedUsageMetrics({
     ? dailyUsageRecords
     : dailyUsageRecords.filter((record) => getDailyWorkspaceValue(record) === selectedWorkspace);
   const latest = filteredSessions[0] ?? null;
-  const latestRateLimitSession = filteredSessions.find(
+  const limitSessionInScope = overviewRateLimitSession && (allWorkspaces || getWorkspaceValue(overviewRateLimitSession) === selectedWorkspace);
+  const latestRateLimitSession = limitSessionInScope ? overviewRateLimitSession : filteredSessions.find(
     (session) => session.primaryRateLimit || session.secondaryRateLimit,
   ) ?? latest;
 

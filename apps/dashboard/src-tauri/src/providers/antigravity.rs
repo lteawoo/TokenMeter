@@ -373,6 +373,7 @@ fn overview_from_root(
         capabilities: ProviderId::Antigravity.capabilities(),
         generated_at: now.to_rfc3339_opts(SecondsFormat::Secs, true),
         sessions_dir: brain_dir.display().to_string(),
+        latest_rate_limit_session: None,
         latest_session: sessions.first().cloned(),
         sessions,
         daily_usage: daily_usage.into_values().collect(),
@@ -404,22 +405,21 @@ mod tests {
     use serde_json::json;
     use std::{
         env,
-        time::{SystemTime, UNIX_EPOCH},
+        sync::atomic::{AtomicUsize, Ordering},
     };
 
     struct Fixture(PathBuf);
 
     impl Fixture {
         fn new() -> Self {
-            let unique = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
+            static NEXT_ID: AtomicUsize = AtomicUsize::new(0);
+            let unique = NEXT_ID.fetch_add(1, Ordering::Relaxed);
             let root = env::temp_dir().join(format!(
                 "tokenmeter-antigravity-{}-{unique}",
                 std::process::id()
             ));
-            fs::create_dir_all(root.join("brain")).unwrap();
+            fs::create_dir(&root).unwrap();
+            fs::create_dir(root.join("brain")).unwrap();
             Self(root)
         }
 
