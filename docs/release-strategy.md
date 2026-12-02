@@ -137,4 +137,4 @@ Run these checks on a clean machine when possible:
 4. Add a Homebrew Cask path that installs from the signed release artifact.
 5. Add a release checklist to each tagged release until automation is stable.
 
-See [docs/homebrew-tap.md](/Users/twlee/projects/TokenMeter/docs/homebrew-tap.md) for the recommended tap repository layout and an initial cask draft.
+See [docs/homebrew-tap.md](./homebrew-tap.md) for the recommended tap repository layout and cask setup.
