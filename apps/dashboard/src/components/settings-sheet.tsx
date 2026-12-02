@@ -1,6 +1,13 @@
 import { type ReactNode, useEffect } from "react";
 
-import type { AppSettings, ThemeMode, TrayMetricMode } from "@/lib/app-settings";
+import {
+  PROVIDER_SCOPES,
+  type AppSettings,
+  type ThemeMode,
+  type TrayMetricMode,
+  type TrayPresentationMode,
+} from "@/lib/app-settings";
+import { getProviderLabel } from "@/lib/usage-metrics";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -28,6 +35,17 @@ const TRAY_METRIC_OPTIONS: Array<{ label: string; value: TrayMetricMode }> = [
   { label: "5H", value: "five-hour" },
   { label: "Weekly", value: "weekly" },
   { label: "Both", value: "both" },
+  { label: "Today", value: "today" },
+];
+
+const TRAY_SOURCE_OPTIONS = PROVIDER_SCOPES.map((value) => ({
+  label: getProviderLabel(value),
+  value,
+}));
+
+const TRAY_PRESENTATION_OPTIONS: Array<{ label: string; value: TrayPresentationMode }> = [
+  { label: "Icon + text", value: "icon-and-text" },
+  { label: "Text only", value: "text-only" },
 ];
 
 function OptionGroup<T extends string>({
@@ -35,11 +53,13 @@ function OptionGroup<T extends string>({
   options,
   onChange,
   value,
+  description,
 }: {
   legend: string;
-  options: Array<{ label: string; value: T }>;
+  options: Array<{ label: string; value: T; disabled?: boolean }>;
   onChange: (value: T) => void;
   value: T;
+  description?: string;
 }) {
   return (
     <fieldset className="grid gap-2">
@@ -49,12 +69,13 @@ function OptionGroup<T extends string>({
       <div className="grid gap-2 sm:grid-cols-3">
         {options.map((option) => (
           <label
-            className="flex cursor-pointer items-center gap-2 rounded-xl border border-border/70 bg-secondary/35 px-3 py-2 text-sm text-foreground"
+            className="flex cursor-pointer items-center gap-2 rounded-xl border border-border/70 bg-secondary/35 px-3 py-2 text-sm text-foreground has-disabled:cursor-default has-disabled:opacity-50"
             key={option.value}
           >
             <input
               checked={value === option.value}
               className="accent-[var(--accent)]"
+              disabled={option.disabled}
               name={legend}
               onChange={() => onChange(option.value)}
               type="radio"
@@ -63,6 +84,7 @@ function OptionGroup<T extends string>({
           </label>
         ))}
       </div>
+      {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
     </fieldset>
   );
 }
@@ -99,6 +121,9 @@ export function SettingsSheet({
   if (!open) {
     return null;
   }
+
+  const usesTodayOnly = settings.trayProvider !== "codex";
+  const trayMetricMode = usesTodayOnly ? "today" : settings.trayMetricMode;
 
   return (
     <div
@@ -202,6 +227,27 @@ export function SettingsSheet({
             />
 
             <OptionGroup
+              legend="Tray source"
+              onChange={(trayProvider) =>
+                onChange({
+                  ...settings,
+                  trayProvider,
+                  trayMetricMode: trayProvider === "codex" ? trayMetricMode : "today",
+                })
+              }
+              options={TRAY_SOURCE_OPTIONS}
+              value={settings.trayProvider}
+            />
+
+            <OptionGroup
+              legend="Tray presentation"
+              onChange={(trayPresentationMode) => onChange({ ...settings, trayPresentationMode })}
+              options={TRAY_PRESENTATION_OPTIONS}
+              value={settings.trayPresentationMode}
+            />
+
+            <OptionGroup
+              description={usesTodayOnly ? "Rate-limit metrics apply to Codex. All and Antigravity show Today’s token total." : undefined}
               legend="Tray metric"
               onChange={(trayMetricMode) =>
                 onChange({
@@ -209,8 +255,11 @@ export function SettingsSheet({
                   trayMetricMode,
                 })
               }
-              options={TRAY_METRIC_OPTIONS}
-              value={settings.trayMetricMode}
+              options={TRAY_METRIC_OPTIONS.map((option) => ({
+                ...option,
+                disabled: usesTodayOnly && option.value !== "today",
+              }))}
+              value={trayMetricMode}
             />
 
             {error ? (
@@ -229,7 +278,7 @@ export function SettingsSheet({
             <Button
               disabled={saving}
               onClick={() => {
-                void onSave(settings);
+                void onSave({ ...settings, trayMetricMode });
               }}
               type="button"
             >

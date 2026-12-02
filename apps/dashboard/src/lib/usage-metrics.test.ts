@@ -1,4 +1,4 @@
-import { PROVIDER_CAPABILITIES, type DailyUsageSummary } from "@tokenmeter/core";
+import type { DailyUsageSummary } from "@tokenmeter/core";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -7,8 +7,8 @@ import {
   buildUsagePeriodMetrics,
   filterDailyUsageByPeriod,
   formatCompactTokenNumber,
+  formatPercent,
   formatRateLimitRemainingPercent,
-  formatRateLimitUsedPercent,
   getProviderLabel,
 } from "@/lib/usage-metrics";
 import { ALL_WORKSPACES_VALUE } from "@/lib/workspace-scope";
@@ -17,6 +17,7 @@ const todayKey = "2026-03-22";
 
 function dailyUsage(date: string, totalTokens: number, cwd: string | null = "/work/alpha"): DailyUsageSummary {
   return {
+    provider: "codex",
     date,
     cwd,
     filePath: null,
@@ -116,14 +117,12 @@ describe("usage metrics", () => {
   });
 
   it("preserves Codex percentages and displays N/A when limits are unavailable", () => {
-    const { codex, antigravity } = PROVIDER_CAPABILITIES;
-    expect(formatRateLimitUsedPercent(codex, 25.5)).toBe("26%");
-    expect(formatRateLimitRemainingPercent(codex, 25.5)).toBe("74%");
-    expect(formatRateLimitUsedPercent(codex, undefined)).toBe("0%");
-    expect(formatRateLimitRemainingPercent(codex, null)).toBe("100%");
-    expect(formatRateLimitRemainingPercent(codex, 125)).toBe("0%");
-    expect(formatRateLimitUsedPercent(antigravity, 25.5)).toBe("N/A");
-    expect(formatRateLimitRemainingPercent(antigravity, undefined)).toBe("N/A");
+    expect(formatPercent(25.5)).toBe("26%");
+    expect(formatRateLimitRemainingPercent(25.5)).toBe("74%");
+    expect(formatRateLimitRemainingPercent(0)).toBe("100%");
+    expect(formatRateLimitRemainingPercent(125)).toBe("0%");
+    expect(formatRateLimitRemainingPercent(null)).toBe("N/A");
+    expect(formatRateLimitRemainingPercent(undefined)).toBe("N/A");
   });
 
   it.each([

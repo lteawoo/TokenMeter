@@ -47,9 +47,10 @@ function App() {
     [sessions, dailyUsageRecords, workspaceSummaries, activeWorkspace, todayKey],
   );
   const { filteredDailyUsageRecords } = metrics;
+  const providerScope = runtime.overview?.provider;
   const usageMetrics = useMemo(
-    () => buildUsagePeriodMetrics(filteredDailyUsageRecords, todayKey, usagePeriod),
-    [filteredDailyUsageRecords, todayKey, usagePeriod],
+    () => buildUsagePeriodMetrics(filteredDailyUsageRecords, todayKey, usagePeriod, providerScope),
+    [filteredDailyUsageRecords, todayKey, usagePeriod, providerScope],
   );
   const workspaceSelector = {
     summaries: workspaceSummaries,

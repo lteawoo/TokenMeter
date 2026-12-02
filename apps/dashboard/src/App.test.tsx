@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   DailyUsageSummary,
-  ProviderId,
+  ProviderScope,
   SessionSummary,
   UsageOverview,
   UsageTotals,
@@ -101,6 +101,7 @@ function createSession(
   overrides: Partial<SessionSummary> & Pick<SessionSummary, "id" | "cwd" | "updatedAt">,
 ): SessionSummary {
   return {
+    provider: overrides.provider ?? "codex",
     id: overrides.id,
     filePath: `/tmp/${overrides.id}.jsonl`,
     fileName: `${overrides.id}.jsonl`,
@@ -129,6 +130,7 @@ function createDailyUsage(
     Partial<DailyUsageSummary>,
 ): DailyUsageSummary {
   return {
+    provider: overrides.provider ?? "codex",
     date: overrides.date,
     cwd: overrides.cwd,
     filePath: overrides.filePath ?? null,
@@ -220,6 +222,7 @@ const antigravityLastUsage: UsageTotals = {
 };
 const antigravitySession: SessionSummary = {
   ...createSession({
+    provider: "antigravity",
     id: "antigravity-session",
     cwd: "/Users/twlee/projects/gemini-work",
     updatedAt: "2026-03-22T08:38:00.000Z",
@@ -240,6 +243,7 @@ const antigravityOverview: UsageOverview = {
   sessions: [antigravitySession],
   dailyUsage: [
     createDailyUsage({
+      provider: "antigravity",
       date: "2026-03-22",
       cwd: antigravitySession.cwd,
       usage: antigravityUsage,
@@ -250,7 +254,7 @@ const antigravityOverview: UsageOverview = {
 };
 
 function mockProviderOverviews() {
-  getProviderOverviewMock.mockImplementation(async (provider: ProviderId) =>
+  getProviderOverviewMock.mockImplementation(async (provider: ProviderScope) =>
     provider === "antigravity" ? antigravityOverview : overview,
   );
 }
@@ -267,6 +271,7 @@ function emitDesktopWindowVisibility(visible: boolean) {
 const desktopSettings: AppSettings = {
   codexRootPath: "/Users/twlee/.codex",
   activeProvider: "codex",
+  trayProvider: "codex",
   antigravityRootPath: "/Users/twlee/.gemini/antigravity-cli",
   themeMode: "light" as const,
   trayMetricMode: "both" as const,

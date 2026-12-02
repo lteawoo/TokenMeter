@@ -1,4 +1,3 @@
-import { PROVIDER_CAPABILITIES } from "@tokenmeter/core";
 import type { ComponentProps } from "react";
 import { ArrowRight, RefreshCw, Settings2 } from "lucide-react";
 
@@ -59,7 +58,6 @@ function CompactMetric({ label, value }: CompactMetricProps) {
 type CompactPanelViewProps = {
   runtime: Pick<
     ReturnType<typeof useTokenMeterRuntime>,
-    | "overview"
     | "error"
     | "refreshControlPending"
     | "triggerManualOverviewRefresh"
@@ -80,7 +78,6 @@ export function CompactPanelView({
   updateAction,
 }: CompactPanelViewProps) {
   const {
-    overview,
     error,
     refreshControlPending,
     triggerManualOverviewRefresh,
@@ -89,6 +86,7 @@ export function CompactPanelView({
   } = runtime;
   const {
     latest,
+    latestRateLimitSession,
     todayDailyUsage,
     todayUsage,
     dailyAverage,
@@ -98,7 +96,6 @@ export function CompactPanelView({
   const appUpdateState = updateAction.state;
   const { activeProvider } = providerSwitcher;
   const providerLabel = getProviderLabel(activeProvider);
-  const capabilities = overview?.capabilities ?? PROVIDER_CAPABILITIES[activeProvider];
   const compactUpdateCardVisible = shouldShowCompactUpdateCard(appUpdateState);
 
   return (
@@ -186,11 +183,11 @@ export function CompactPanelView({
           <div className="grid grid-cols-2 gap-2">
             <CompactStatTile
               label="5h left"
-              value={formatRateLimitRemainingPercent(capabilities, latest?.primaryRateLimit?.usedPercent)}
+              value={formatRateLimitRemainingPercent(latestRateLimitSession?.primaryRateLimit?.usedPercent)}
             />
             <CompactStatTile
               label="Week left"
-              value={formatRateLimitRemainingPercent(capabilities, latest?.secondaryRateLimit?.usedPercent)}
+              value={formatRateLimitRemainingPercent(latestRateLimitSession?.secondaryRateLimit?.usedPercent)}
             />
             <CompactStatTile
               label="Input today"
