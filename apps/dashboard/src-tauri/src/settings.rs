@@ -6,6 +6,8 @@ use std::{
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime};
 
+use crate::providers::{resolve_antigravity_brain_dir, ProviderId};
+
 const SETTINGS_FILE_NAME: &str = "settings.json";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -55,6 +57,10 @@ pub struct AppSettings {
     #[serde(default = "default_codex_root_path_string")]
     pub codex_root_path: String,
     #[serde(default)]
+    pub active_provider: ProviderId,
+    #[serde(default = "default_antigravity_root_path_string")]
+    pub antigravity_root_path: String,
+    #[serde(default)]
     pub theme_mode: ThemeMode,
     #[serde(default)]
     pub tray_metric_mode: TrayMetricMode,
@@ -66,6 +72,8 @@ impl Default for AppSettings {
     fn default() -> Self {
         Self {
             codex_root_path: default_codex_root_path_string(),
+            active_provider: ProviderId::default(),
+            antigravity_root_path: default_antigravity_root_path_string(),
             theme_mode: ThemeMode::default(),
             tray_metric_mode: TrayMetricMode::default(),
             tray_presentation_mode: TrayPresentationMode::default(),
@@ -84,6 +92,16 @@ fn default_codex_root_path_string() -> String {
     default_codex_root_path().display().to_string()
 }
 
+fn default_antigravity_root_path_string() -> String {
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("~"))
+        .join(".gemini")
+        .join("antigravity-cli")
+        .display()
+        .to_string()
+}
+
 fn settings_file_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
     let config_dir = app
         .path()
@@ -92,7 +110,7 @@ fn settings_file_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String>
     Ok(config_dir.join(SETTINGS_FILE_NAME))
 }
 
-fn expand_home_path(value: &str) -> Result<PathBuf, String> {
+pub(crate) fn expand_home_path(value: &str) -> Result<PathBuf, String> {
     if value == "~" {
         return env::var_os("HOME")
             .map(PathBuf::from)
@@ -119,46 +137,93 @@ pub(crate) fn resolve_codex_sessions_dir(root: &Path) -> PathBuf {
     root.join("sessions")
 }
 
-pub fn validate_codex_root_path(value: &str) -> Result<String, String> {
+fn validate_root_path(
+    value: &str,
+    label: &str,
+    data_dir_name: &str,
+    resolve_data_dir: fn(&Path) -> PathBuf,
+) -> Result<String, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
-        return Err("Codex root path is required.".into());
+        return Err(format!("{label} root path is required."));
     }
 
     let expanded = expand_home_path(trimmed)?;
     let canonical = expanded
         .canonicalize()
-        .map_err(|_| "Codex root path must point to an existing directory.".to_string())?;
+        .map_err(|_| format!("{label} root path must point to an existing directory."))?;
 
     if !canonical.is_dir() {
-        return Err("Codex root path must point to a directory.".into());
+        return Err(format!("{label} root path must point to a directory."));
     }
 
-    let sessions_dir = resolve_codex_sessions_dir(&canonical);
-    if !sessions_dir.is_dir() {
-        return Err("Codex root path must contain a sessions directory.".into());
+    if !resolve_data_dir(&canonical).is_dir() {
+        return Err(format!(
+            "{label} root path must contain a {data_dir_name} directory."
+        ));
     }
 
     Ok(canonical.display().to_string())
 }
 
+pub fn validate_codex_root_path(value: &str) -> Result<String, String> {
+    validate_root_path(value, "Codex", "sessions", resolve_codex_sessions_dir)
+}
+
+fn validate_antigravity_root_path(value: &str) -> Result<String, String> {
+    validate_root_path(value, "Antigravity", "brain", resolve_antigravity_brain_dir)
+}
+
+fn retain_inactive_root(value: &str, default: fn() -> String) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        default()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn sanitize_loaded_settings(settings: AppSettings) -> AppSettings {
-    let codex_root_path = validate_codex_root_path(&settings.codex_root_path)
-        .unwrap_or_else(|_| default_codex_root_path_string());
+    let codex_root_path =
+        validate_codex_root_path(&settings.codex_root_path).unwrap_or_else(|_| {
+            if settings.active_provider == ProviderId::Codex {
+                default_codex_root_path_string()
+            } else {
+                retain_inactive_root(&settings.codex_root_path, default_codex_root_path_string)
+            }
+        });
+    let antigravity_root_path = validate_antigravity_root_path(&settings.antigravity_root_path)
+        .unwrap_or_else(|_| {
+            if settings.active_provider == ProviderId::Antigravity {
+                default_antigravity_root_path_string()
+            } else {
+                retain_inactive_root(
+                    &settings.antigravity_root_path,
+                    default_antigravity_root_path_string,
+                )
+            }
+        });
 
     AppSettings {
         codex_root_path,
+        antigravity_root_path,
         tray_presentation_mode: TrayPresentationMode::TextOnly,
         ..settings
     }
 }
 
-fn normalize_settings_for_save(settings: AppSettings) -> Result<AppSettings, String> {
-    Ok(AppSettings {
-        codex_root_path: validate_codex_root_path(&settings.codex_root_path)?,
-        tray_presentation_mode: TrayPresentationMode::TextOnly,
-        ..settings
-    })
+fn normalize_settings_for_save(mut settings: AppSettings) -> Result<AppSettings, String> {
+    // Reject an invalid active root before applying the load-time defaults.
+    match settings.active_provider {
+        ProviderId::Codex => {
+            settings.codex_root_path = validate_codex_root_path(&settings.codex_root_path)?;
+        }
+        ProviderId::Antigravity => {
+            settings.antigravity_root_path =
+                validate_antigravity_root_path(&settings.antigravity_root_path)?;
+        }
+    }
+    Ok(sanitize_loaded_settings(settings))
 }
 
 fn load_settings_from_path(path: &Path) -> Result<AppSettings, String> {
@@ -250,6 +315,7 @@ mod tests {
             theme_mode: ThemeMode::Light,
             tray_metric_mode: TrayMetricMode::Both,
             tray_presentation_mode: TrayPresentationMode::TextOnly,
+            ..AppSettings::default()
         };
 
         save_settings_to_path(&settings_file, &settings).expect("settings should save");
@@ -266,11 +332,78 @@ mod tests {
             theme_mode: ThemeMode::Dark,
             tray_metric_mode: TrayMetricMode::Weekly,
             tray_presentation_mode: TrayPresentationMode::IconAndText,
+            ..AppSettings::default()
         };
 
         save_settings_to_path(&settings_file, &invalid).expect("invalid fixture should write");
         let loaded = load_settings_from_path(&settings_file).expect("settings should load");
 
         assert_eq!(loaded.codex_root_path, default_codex_root_path_string());
+    }
+
+    #[test]
+    fn legacy_settings_get_codex_provider_and_default_antigravity_root() {
+        let settings_file = unique_temp_dir("legacy-settings").join("settings.json");
+        let codex_root = unique_temp_dir("legacy-codex");
+        fs::create_dir(codex_root.join("sessions")).unwrap();
+        fs::write(
+            &settings_file,
+            serde_json::json!({ "codexRootPath": codex_root, "themeMode": "light" }).to_string(),
+        )
+        .unwrap();
+
+        let loaded = load_settings_from_path(&settings_file).unwrap();
+        assert_eq!(loaded.active_provider, super::ProviderId::Codex);
+        assert_eq!(
+            loaded.antigravity_root_path,
+            super::default_antigravity_root_path_string()
+        );
+        assert_eq!(
+            loaded.codex_root_path,
+            codex_root.canonicalize().unwrap().display().to_string()
+        );
+        assert_eq!(loaded.theme_mode, ThemeMode::Light);
+    }
+
+    #[test]
+    fn save_validates_only_the_active_root_and_keeps_inactive_paths() {
+        let root = unique_temp_dir("antigravity-root");
+        let brain = root.join("brain");
+        fs::create_dir(&brain).unwrap();
+
+        for path in [&root, &brain] {
+            let settings = AppSettings {
+                active_provider: super::ProviderId::Antigravity,
+                codex_root_path: "  /missing/codex  ".into(),
+                antigravity_root_path: path.display().to_string(),
+                ..AppSettings::default()
+            };
+            let normalized = super::normalize_settings_for_save(settings.clone()).unwrap();
+            assert_eq!(normalized.codex_root_path, "/missing/codex");
+            assert_eq!(
+                normalized.antigravity_root_path,
+                path.canonicalize().unwrap().display().to_string()
+            );
+            assert!(super::normalize_settings_for_save(AppSettings {
+                active_provider: super::ProviderId::Codex,
+                ..settings
+            })
+            .is_err());
+        }
+
+        let codex = root.join("codex");
+        fs::create_dir_all(codex.join("sessions")).unwrap();
+        let normalized = super::normalize_settings_for_save(AppSettings {
+            codex_root_path: codex.display().to_string(),
+            antigravity_root_path: "  /missing/antigravity  ".into(),
+            ..AppSettings::default()
+        })
+        .unwrap();
+        assert_eq!(normalized.antigravity_root_path, "/missing/antigravity");
+        assert!(super::normalize_settings_for_save(AppSettings {
+            active_provider: super::ProviderId::Antigravity,
+            ..normalized
+        })
+        .is_err());
     }
 }

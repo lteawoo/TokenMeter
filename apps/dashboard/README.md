@@ -29,19 +29,17 @@ This starts:
 - Vite on `http://localhost:5173`
 - The local API on `http://localhost:3001`
 
-The browser preview loads Codex overview data from:
-
-```text
-/api/providers/codex/overview
-```
-
-To point the browser preview at a different local Codex sessions root, start the server with:
+The browser preview loads the selected provider from `/api/providers/:provider/overview`.
+Use `TOKENMETER_CODEX_ROOT` for a Codex sessions directory and
+`TOKENMETER_ANTIGRAVITY_ROOT` for an Antigravity data directory. For example:
 
 ```bash
 TOKENMETER_CODEX_ROOT=/absolute/path/to/.codex/sessions pnpm dev
+TOKENMETER_ANTIGRAVITY_ROOT=/absolute/path/to/.gemini/antigravity-cli pnpm dev
 ```
 
-This matches the desktop app's Codex root contract, but the browser preview does not persist settings between runs.
+The browser preview keeps settings for the current session. Antigravity workspace
+and parent conversation metadata use Node's built-in SQLite module when available.
 
 ### Desktop app
 
@@ -51,7 +49,7 @@ Run the native desktop shell from the workspace root:
 pnpm dev:desktop
 ```
 
-This starts the Vite frontend for Tauri and launches a native window. In desktop mode, the dashboard reads Codex overview data through a Tauri command instead of the Node API, so `apps/server` is only there to support the local development loop.
+This starts the Vite frontend for Tauri and launches a native window. In desktop mode, the dashboard reads provider overview data through a Tauri command. The Node API supports the browser preview.
 The Tauri dev/build workflow injects `VITE_TOKENMETER_RUNTIME=desktop` so the shared frontend selects the desktop data path from the first render.
 The Tauri dev workflow prefers `http://localhost:5173`, then automatically selects another free local port when `5173` is already busy. To force a specific port:
 
@@ -68,9 +66,9 @@ The desktop app also creates a menu bar icon:
 
 Desktop settings are available from both the dashboard and the compact panel. They control:
 
-- Codex root path for desktop overview loading
+- Codex and Antigravity root paths for desktop overview loading
 - Theme mode (`system`, `dark`, or `light`)
-- Menu bar metric mode (`5H`, `Weekly`, or `Both`)
+- Codex menu bar metric mode (`5H`, `Weekly`, or `Both`). Antigravity shows the current local day’s token total.
 - Menu bar presentation (`Icon + text` or `Text only`)
 
 Build the desktop app with:
@@ -82,10 +80,10 @@ pnpm build:desktop
 ## Runtime Architecture
 
 - Shared UI lives in `apps/dashboard`
-- Browser preview data uses `fetch("/api/providers/codex/overview")`
-- Desktop runtime data uses `invoke("get_codex_overview")`
-- The frontend switches at runtime through `src/lib/codex-overview.ts`
-- Desktop-side overview shaping lives in `src-tauri/src/codex.rs`
+- Browser preview data uses `/api/providers/:provider/overview`
+- Desktop runtime data uses `get_provider_overview`
+- The frontend selects the transport in `src/lib/provider-overview.ts`
+- Desktop provider implementations live in `src-tauri/src/providers/`
 
 ## Release Position
 
@@ -97,7 +95,7 @@ The browser runtime is useful for development and debugging, but the release art
 The first desktop milestone covers:
 
 - Native Tauri window shell
-- Codex overview cards, charts, and session ledger
+- Codex and Antigravity overview cards, charts, and session ledger
 - Web and desktop data-source parity for the current dashboard contract
 
 Deferred follow-up work:

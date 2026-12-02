@@ -1,4 +1,18 @@
-export type ProviderId = "codex";
+export type ProviderId = "codex" | "antigravity";
+
+export type ProviderCapabilities = {
+  rateLimits: boolean;
+  reasoningTokens: boolean;
+};
+
+export const PROVIDER_CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
+  codex: { rateLimits: true, reasoningTokens: true },
+  antigravity: { rateLimits: false, reasoningTokens: false },
+};
+
+export function isProviderId(value: string): value is ProviderId {
+  return value === "codex" || value === "antigravity";
+}
 
 export type UsageTotals = {
   inputTokens: number;
@@ -14,7 +28,7 @@ export type RateLimitSnapshot = {
   resetsAt: string | null;
 };
 
-export type CodexSessionSummary = {
+export type SessionSummary = {
   id: string;
   filePath: string;
   fileName: string;
@@ -37,12 +51,13 @@ export type DailyUsageSummary = {
   usage: UsageTotals;
 };
 
-export type CodexOverview = {
+export type UsageOverview = {
   provider: ProviderId;
+  capabilities: ProviderCapabilities;
   generatedAt: string;
   sessionsDir: string;
-  latestSession: CodexSessionSummary | null;
-  sessions: CodexSessionSummary[];
+  latestSession: SessionSummary | null;
+  sessions: SessionSummary[];
   dailyUsage: DailyUsageSummary[];
   totals: UsageTotals;
   lastTurnTotals: UsageTotals;

@@ -1,10 +1,8 @@
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
-    env,
     fs::{self, DirEntry, File},
     io::{BufRead, BufReader},
     path::{Path, PathBuf},
-    time::UNIX_EPOCH,
 };
 
 use chrono::{DateTime, Duration, Local, SecondsFormat, Utc};
@@ -12,62 +10,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
-use crate::settings;
+use super::{
+    add_daily_usage_record, add_usage, add_usage_value, daily_usage_key, modified_unix_ms,
+    DailyUsageSummary, ProviderId, RateLimitSnapshot, SessionSummary, UsageOverview, UsageTotals,
+};
 
-const DEFAULT_LIMIT: usize = 12;
-const MIN_LIMIT: usize = 1;
-const MAX_LIMIT: usize = 25;
 const SESSION_FILE_INDEX_FILE_NAME: &str = "codex-session-file-index.json";
 const SESSION_SUMMARY_CACHE_FILE_NAME: &str = "codex-session-summary-cache.json";
 const SESSION_SUMMARY_CACHE_VERSION: u32 = 4;
 const SESSION_FILE_INDEX_VERSION: u32 = 1;
 const PREFERRED_PLAN_LIMIT_ID: &str = "codex";
 const DEFAULT_DAILY_WINDOW_DAYS: i64 = 30;
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UsageTotals {
-    input_tokens: u64,
-    cached_input_tokens: u64,
-    output_tokens: u64,
-    reasoning_output_tokens: u64,
-    total_tokens: u64,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RateLimitSnapshot {
-    used_percent: f64,
-    window_minutes: Option<u64>,
-    resets_at: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexSessionSummary {
-    id: String,
-    file_path: String,
-    file_name: String,
-    model: Option<String>,
-    effort: Option<String>,
-    cwd: Option<String>,
-    updated_at: String,
-    total_usage: Option<UsageTotals>,
-    last_usage: Option<UsageTotals>,
-    primary_rate_limit: Option<RateLimitSnapshot>,
-    secondary_rate_limit: Option<RateLimitSnapshot>,
-    status: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DailyUsageSummary {
-    date: String,
-    cwd: Option<String>,
-    file_path: Option<String>,
-    session_count: u64,
-    usage: UsageTotals,
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -84,19 +37,6 @@ struct StoredSessionSummary {
     primary_rate_limit: Option<RateLimitSnapshot>,
     secondary_rate_limit: Option<RateLimitSnapshot>,
     daily_usage: Vec<DailyUsageSummary>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CodexOverview {
-    provider: String,
-    generated_at: String,
-    sessions_dir: String,
-    latest_session: Option<CodexSessionSummary>,
-    sessions: Vec<CodexSessionSummary>,
-    daily_usage: Vec<DailyUsageSummary>,
-    totals: UsageTotals,
-    last_turn_totals: UsageTotals,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,18 +105,6 @@ impl StoredSessionSummary {
 struct SessionTreeInventory {
     directories: Vec<TrackedDirectorySnapshot>,
     files: Vec<SessionFileSnapshot>,
-}
-
-fn default_codex_sessions_dir() -> Result<PathBuf, String> {
-    let home = env::var_os("HOME").ok_or_else(|| "HOME is not set".to_string())?;
-    Ok(PathBuf::from(home).join(".codex").join("sessions"))
-}
-
-fn codex_sessions_dir<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
-    let settings = settings::load_app_settings(app)?;
-    Ok(settings::resolve_codex_sessions_dir(&PathBuf::from(
-        settings.codex_root_path,
-    )))
 }
 
 fn session_summary_cache_path<R: Runtime>(app: &AppHandle<R>) -> Result<PathBuf, String> {
@@ -304,54 +232,6 @@ fn save_session_file_index(path: &Path, index: &SessionFileIndex) -> Result<(), 
     fs::write(path, payload).map_err(|error| error.to_string())
 }
 
-pub fn clamp_limit(limit: Option<usize>) -> usize {
-    limit.unwrap_or(DEFAULT_LIMIT).clamp(MIN_LIMIT, MAX_LIMIT)
-}
-
-fn remaining_percent(snapshot: Option<&RateLimitSnapshot>) -> Option<u64> {
-    snapshot.map(|value| (100_i64 - value.used_percent.round() as i64).max(0) as u64)
-}
-
-pub fn format_tray_status(
-    overview: &CodexOverview,
-    tray_metric_mode: settings::TrayMetricMode,
-) -> Option<String> {
-    let latest_session = overview.latest_session.as_ref();
-    let five_hour_remaining =
-        remaining_percent(latest_session.and_then(|session| session.primary_rate_limit.as_ref()));
-    let weekly_remaining =
-        remaining_percent(latest_session.and_then(|session| session.secondary_rate_limit.as_ref()));
-
-    match tray_metric_mode {
-        settings::TrayMetricMode::FiveHour => {
-            five_hour_remaining.map(|value| format!("5H {value}"))
-        }
-        settings::TrayMetricMode::Weekly => weekly_remaining.map(|value| format!("W {value}")),
-        settings::TrayMetricMode::Both => {
-            let parts = [
-                five_hour_remaining.map(|value| format!("5H {value}")),
-                weekly_remaining.map(|value| format!("W {value}")),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
-
-            (!parts.is_empty()).then(|| parts.join(" "))
-        }
-    }
-}
-
-fn modified_unix_ms(metadata: &fs::Metadata) -> Option<u64> {
-    metadata
-        .modified()
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()?
-        .as_millis()
-        .try_into()
-        .ok()
-}
-
 fn recursive_session_tree_inventory(dir: &Path) -> SessionTreeInventory {
     let mut inventory = SessionTreeInventory {
         directories: Vec::new(),
@@ -456,20 +336,6 @@ fn should_replace_rate_limits(current_limit_id: Option<&str>, next_limit_id: Opt
     true
 }
 
-fn add_usage(left: &mut UsageTotals, right: &Option<UsageTotals>) {
-    if let Some(value) = right {
-        add_usage_value(left, value);
-    }
-}
-
-fn add_usage_value(left: &mut UsageTotals, right: &UsageTotals) {
-    left.input_tokens += right.input_tokens;
-    left.cached_input_tokens += right.cached_input_tokens;
-    left.output_tokens += right.output_tokens;
-    left.reasoning_output_tokens += right.reasoning_output_tokens;
-    left.total_tokens += right.total_tokens;
-}
-
 fn usage_delta(current: &UsageTotals, previous: Option<&UsageTotals>) -> UsageTotals {
     let Some(previous) = previous else {
         return current.clone();
@@ -495,13 +361,6 @@ fn local_date_from_timestamp(timestamp: Option<&str>, fallback: DateTime<Utc>) -
         .unwrap_or_else(|| fallback.with_timezone(&Local))
         .format("%Y-%m-%d")
         .to_string()
-}
-
-fn daily_usage_key(date: &str, cwd: &Option<String>, file_path: &str) -> (String, String) {
-    (
-        date.to_string(),
-        cwd.clone().unwrap_or_else(|| file_path.to_string()),
-    )
 }
 
 fn add_session_daily_usage(
@@ -530,32 +389,10 @@ fn add_session_daily_usage(
     );
 }
 
-fn add_daily_usage_record(
-    entries: &mut BTreeMap<(String, String), DailyUsageSummary>,
-    record: &DailyUsageSummary,
-) {
-    let key = daily_usage_key(
-        &record.date,
-        &record.cwd,
-        record.file_path.as_deref().unwrap_or_default(),
-    );
-
-    if let Some(existing) = entries.get_mut(&key) {
-        existing.session_count += record.session_count;
-        add_usage_value(&mut existing.usage, &record.usage);
-        return;
-    }
-
-    entries.insert(key, record.clone());
-}
-
-fn enrich_session_summary(
-    summary: StoredSessionSummary,
-    now: DateTime<Utc>,
-) -> CodexSessionSummary {
+fn enrich_session_summary(summary: StoredSessionSummary, now: DateTime<Utc>) -> SessionSummary {
     let status = session_status_from_updated_at(&summary.updated_at, now);
 
-    CodexSessionSummary {
+    SessionSummary {
         id: summary.id,
         file_path: summary.file_path,
         file_name: summary.file_name,
@@ -761,9 +598,10 @@ fn retained_cache_entries(
         .collect::<HashMap<_, _>>()
 }
 
-fn empty_overview(sessions_dir: &Path, generated_at: String) -> CodexOverview {
-    CodexOverview {
-        provider: "codex".into(),
+fn empty_overview(sessions_dir: &Path, generated_at: String) -> UsageOverview {
+    UsageOverview {
+        provider: ProviderId::Codex,
+        capabilities: ProviderId::Codex.capabilities(),
         generated_at,
         sessions_dir: sessions_dir.display().to_string(),
         latest_session: None,
@@ -788,7 +626,7 @@ fn get_codex_overview_from_sessions_dir(
     cache_path: Option<&Path>,
     file_index_path: Option<&Path>,
     limit: usize,
-) -> Result<CodexOverview, String> {
+) -> Result<UsageOverview, String> {
     let now = Utc::now();
     let generated_at = now.to_rfc3339_opts(SecondsFormat::Secs, true);
     let daily_window_start_unix_ms = (now - Duration::days(DEFAULT_DAILY_WINDOW_DAYS))
@@ -907,8 +745,9 @@ fn get_codex_overview_from_sessions_dir(
         }
     }
 
-    Ok(CodexOverview {
-        provider: "codex".into(),
+    Ok(UsageOverview {
+        provider: ProviderId::Codex,
+        capabilities: ProviderId::Codex.capabilities(),
         generated_at,
         sessions_dir: sessions_dir.display().to_string(),
         latest_session: sessions.first().cloned(),
@@ -919,11 +758,11 @@ fn get_codex_overview_from_sessions_dir(
     })
 }
 
-pub fn get_codex_overview<R: Runtime>(
+pub(super) fn get_overview<R: Runtime>(
     app: &AppHandle<R>,
+    sessions_dir: &Path,
     limit: usize,
-) -> Result<CodexOverview, String> {
-    let sessions_dir = codex_sessions_dir(app).or_else(|_| default_codex_sessions_dir())?;
+) -> Result<UsageOverview, String> {
     let file_index_path = match session_file_index_path(app) {
         Ok(path) => Some(path),
         Err(error) => {
@@ -940,7 +779,7 @@ pub fn get_codex_overview<R: Runtime>(
     };
 
     get_codex_overview_from_sessions_dir(
-        &sessions_dir,
+        sessions_dir,
         cache_path.as_deref(),
         file_index_path.as_deref(),
         limit,
@@ -949,15 +788,16 @@ pub fn get_codex_overview<R: Runtime>(
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_tray_status;
     use super::{
-        cached_summary_for_snapshot, enrich_session_summary, format_tray_status,
-        get_codex_overview_from_sessions_dir, load_session_file_index, load_session_summary_cache,
-        modified_unix_ms, new_session_file_index, new_session_summary_cache, parse_session_file,
+        cached_summary_for_snapshot, enrich_session_summary, get_codex_overview_from_sessions_dir,
+        load_session_file_index, load_session_summary_cache, modified_unix_ms,
+        new_session_file_index, new_session_summary_cache, parse_session_file,
         recursive_session_tree_inventory, retained_cache_entries, save_session_file_index,
         save_session_summary_cache, session_file_index_from_inventory, session_file_index_is_valid,
         session_file_snapshots_from_index, should_parse_snapshot_for_overview,
-        CachedSessionSummary, CodexOverview, CodexSessionSummary, RateLimitSnapshot,
-        SessionFileSnapshot, StoredSessionSummary, UsageTotals, SESSION_FILE_INDEX_VERSION,
+        CachedSessionSummary, ProviderId, RateLimitSnapshot, SessionFileSnapshot, SessionSummary,
+        StoredSessionSummary, UsageOverview, UsageTotals, SESSION_FILE_INDEX_VERSION,
         SESSION_SUMMARY_CACHE_VERSION,
     };
     use crate::settings;
@@ -1000,16 +840,17 @@ mod tests {
     fn session_with_rates(
         primary_used_percent: f64,
         secondary_used_percent: f64,
-    ) -> CodexSessionSummary {
+    ) -> SessionSummary {
         enrich_session_summary(
             stored_session_with_rates(primary_used_percent, secondary_used_percent),
             Utc::now(),
         )
     }
 
-    fn overview_with_session(session: CodexSessionSummary) -> CodexOverview {
-        CodexOverview {
-            provider: "codex".into(),
+    fn overview_with_session(session: SessionSummary) -> UsageOverview {
+        UsageOverview {
+            provider: ProviderId::Codex,
+            capabilities: ProviderId::Codex.capabilities(),
             generated_at: "2026-03-23T00:00:00Z".into(),
             sessions_dir: "/tmp".into(),
             latest_session: Some(session.clone()),
@@ -1086,8 +927,9 @@ mod tests {
 
     #[test]
     fn format_tray_status_returns_none_without_latest_session() {
-        let overview = CodexOverview {
-            provider: "codex".into(),
+        let overview = UsageOverview {
+            provider: ProviderId::Codex,
+            capabilities: ProviderId::Codex.capabilities(),
             generated_at: "2026-03-23T00:00:00Z".into(),
             sessions_dir: "/tmp".into(),
             latest_session: None,

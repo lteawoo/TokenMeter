@@ -1,13 +1,8 @@
-import type { CodexOverview } from "@tokenmeter/core";
+import type { ProviderId, UsageOverview } from "@tokenmeter/core";
 import type { AppSettings } from "@/lib/app-settings";
 import type { AppUpdateState } from "@/lib/app-updates";
 
 export type DesktopWindowView = "dashboard" | "panel";
-
-type CodexOverviewDataSource = {
-  kind: "web" | "desktop";
-  getOverview(limit?: number): Promise<CodexOverview>;
-};
 
 const DEFAULT_LIMIT = 12;
 const TAURI_READY_TIMEOUT_MS = 5_000;
@@ -55,33 +50,17 @@ async function getDesktopInvoke() {
   return invoke;
 }
 
-const webDataSource: CodexOverviewDataSource = {
-  kind: "web",
-  async getOverview(limit = DEFAULT_LIMIT) {
-    const response = await fetch(`/api/providers/codex/overview?limit=${limit}`);
-    if (!response.ok) {
-      throw new Error(`Request failed with ${response.status}`);
-    }
-
-    return (await response.json()) as CodexOverview;
-  },
-};
-
-async function getDesktopDataSource(): Promise<CodexOverviewDataSource> {
-  return {
-    kind: "desktop",
-    async getOverview(limit = DEFAULT_LIMIT) {
-      return await invokeDesktop<CodexOverview>("get_codex_overview", { limit });
-    },
-  };
-}
-
-export async function getCodexOverview(limit = DEFAULT_LIMIT) {
+export async function getProviderOverview(provider: ProviderId, limit = DEFAULT_LIMIT) {
   if (isDesktopRuntime()) {
-    return (await getDesktopDataSource()).getOverview(limit);
+    return invokeDesktop<UsageOverview>("get_provider_overview", { provider, limit });
   }
 
-  return webDataSource.getOverview(limit);
+  const response = await fetch(`/api/providers/${provider}/overview?limit=${limit}`);
+  if (!response.ok) {
+    throw new Error(`Request failed with ${response.status}`);
+  }
+
+  return (await response.json()) as UsageOverview;
 }
 
 export function getRuntimeKind() {
@@ -129,6 +108,9 @@ async function invokeDesktop<T>(command: string, payload?: Record<string, unknow
       const invoke = await getDesktopInvoke();
       return await invoke<T>(command, payload);
     } catch (error) {
+      if (typeof error === "string") {
+        throw new Error(error);
+      }
       lastError = error;
 
       await new Promise((resolve) => {

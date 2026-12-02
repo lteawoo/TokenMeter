@@ -1,4 +1,4 @@
-use crate::codex;
+use crate::providers::{self, ProviderId, UsageOverview};
 use crate::settings::{self, AppSettings};
 use crate::updates;
 use tauri::{AppHandle, Emitter, Runtime};
@@ -24,11 +24,18 @@ where
 }
 
 #[tauri::command]
-pub fn get_codex_overview<R: Runtime>(
+pub fn get_provider_overview<R: Runtime>(
     app: AppHandle<R>,
+    provider: Option<ProviderId>,
     limit: Option<usize>,
-) -> Result<codex::CodexOverview, String> {
-    codex::get_codex_overview(&app, codex::clamp_limit(limit))
+) -> Result<UsageOverview, String> {
+    let settings = settings::load_app_settings(&app).unwrap_or_default();
+    providers::get_provider_overview(
+        &app,
+        &settings,
+        provider.unwrap_or(settings.active_provider),
+        providers::clamp_limit(limit),
+    )
 }
 
 #[tauri::command]
@@ -81,9 +88,7 @@ pub fn open_external_url(url: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{finalize_saved_settings, save_app_settings};
-    use crate::settings::{
-        self, AppSettings, ThemeMode, TrayMetricMode, TrayPresentationMode,
-    };
+    use crate::settings::{self, AppSettings, ThemeMode, TrayMetricMode, TrayPresentationMode};
     use std::{
         env, fs,
         path::{Path, PathBuf},
@@ -99,6 +104,7 @@ mod tests {
             theme_mode: ThemeMode::Dark,
             tray_metric_mode: TrayMetricMode::Weekly,
             tray_presentation_mode: TrayPresentationMode::TextOnly,
+            ..AppSettings::default()
         }
     }
 
@@ -152,11 +158,8 @@ mod tests {
     fn finalize_saved_settings_returns_saved_when_emit_fails() {
         let saved = sample_settings();
 
-        let finalized = finalize_saved_settings(
-            saved.clone(),
-            || Ok(()),
-            |_| Err("emit failed".to_string()),
-        );
+        let finalized =
+            finalize_saved_settings(saved.clone(), || Ok(()), |_| Err("emit failed".to_string()));
 
         assert_eq!(finalized, saved);
     }
@@ -193,6 +196,7 @@ mod tests {
                 theme_mode: ThemeMode::Light,
                 tray_metric_mode: TrayMetricMode::FiveHour,
                 tray_presentation_mode: TrayPresentationMode::IconAndText,
+                ..AppSettings::default()
             },
         )
         .expect("settings should save");
@@ -204,6 +208,7 @@ mod tests {
                 theme_mode: ThemeMode::Light,
                 tray_metric_mode: TrayMetricMode::FiveHour,
                 tray_presentation_mode: TrayPresentationMode::TextOnly,
+                ..AppSettings::default()
             }
         );
         assert_eq!(

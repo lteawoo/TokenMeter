@@ -28,9 +28,13 @@ export default defineConfig({
     setupFiles: "./src/test/setup.ts",
   },
   resolve: {
-    alias: {
-      "@": path.resolve(__dirname, "./src"),
-    },
+    alias: [
+      { find: "@", replacement: path.resolve(__dirname, "./src") },
+      {
+        find: /^@tokenmeter\/core$/,
+        replacement: path.resolve(__dirname, "../../packages/core/src/index.ts"),
+      },
+    ],
   },
   envPrefix: ['VITE_', 'TAURI_ENV_*'],
   server: {

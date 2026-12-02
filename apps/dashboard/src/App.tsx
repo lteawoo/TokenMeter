@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import type { CodexSessionSummary, DailyUsageSummary } from "@tokenmeter/core";
+import type { SessionSummary, DailyUsageSummary } from "@tokenmeter/core";
 
 import { CompactPanelView } from "@/components/compact-panel-view";
 import { DashboardView } from "@/components/dashboard-view";
@@ -14,7 +14,7 @@ import {
 } from "@/lib/usage-metrics";
 import { ALL_WORKSPACES_VALUE, buildWorkspaceScopeSummaries } from "@/lib/workspace-scope";
 
-const EMPTY_SESSIONS: CodexSessionSummary[] = [];
+const EMPTY_SESSIONS: SessionSummary[] = [];
 const EMPTY_DAILY_USAGE: DailyUsageSummary[] = [];
 
 function App() {
@@ -57,6 +57,11 @@ function App() {
     onSelect: setSelectedWorkspace,
     totalSessionCount: sessions.length,
   };
+  const providerSwitcher = {
+    activeProvider: runtime.activeProvider,
+    disabled: !runtime.settingsLoaded,
+    onSelect: runtime.selectProvider,
+  };
   const updateAction = {
     state: runtime.appUpdateState,
     copiedHomebrewCommand: runtime.copiedHomebrewCommand,
@@ -69,6 +74,7 @@ function App() {
     return (
       <CompactPanelView
         metrics={metrics}
+        providerSwitcher={providerSwitcher}
         runtime={runtime}
         updateAction={updateAction}
         workspaceSelector={workspaceSelector}
@@ -80,6 +86,7 @@ function App() {
     <DashboardView
       metrics={metrics}
       onUsagePeriodChange={setUsagePeriod}
+      providerSwitcher={providerSwitcher}
       runtime={runtime}
       settingsSheet={
         <SettingsSheet

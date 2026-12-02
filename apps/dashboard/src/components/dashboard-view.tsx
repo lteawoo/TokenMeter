@@ -1,3 +1,4 @@
+import { PROVIDER_CAPABILITIES } from "@tokenmeter/core";
 import type { ComponentProps, ReactNode } from "react";
 import {
   Activity,
@@ -42,6 +43,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { ProviderSwitcher } from "@/components/provider-switcher";
 import { DashboardWorkspaceSelector } from "@/components/workspace-scope-selectors";
 import type { useTokenMeterRuntime } from "@/hooks/use-tokenmeter-runtime";
 import {
@@ -49,11 +51,12 @@ import {
   formatCompactTokenNumber,
   formatModelLabel,
   formatNumber,
-  formatPercent,
-  formatRemainingPercent,
+  formatRateLimitRemainingPercent,
+  formatRateLimitUsedPercent,
   formatSharePercent,
   formatShortDateKey,
   formatTime,
+  getProviderLabel,
   USAGE_PERIOD_OPTIONS,
   type ScopedUsageMetrics,
   type UsagePeriod,
@@ -172,6 +175,7 @@ type DashboardViewProps = {
     | "handleOpenRepository"
   >;
   metrics: ScopedUsageMetrics;
+  providerSwitcher: ComponentProps<typeof ProviderSwitcher>;
   workspaceSelector: ComponentProps<typeof DashboardWorkspaceSelector>;
   usagePeriod: UsagePeriod;
   usageMetrics: ReturnType<typeof buildUsagePeriodMetrics>;
@@ -182,6 +186,7 @@ type DashboardViewProps = {
 export function DashboardView({
   runtime,
   metrics,
+  providerSwitcher,
   workspaceSelector,
   usagePeriod,
   usageMetrics,
@@ -217,6 +222,9 @@ export function DashboardView({
     usagePeakDay,
     workspaceUsageRanking,
   } = usageMetrics;
+  const { activeProvider } = providerSwitcher;
+  const providerLabel = getProviderLabel(activeProvider);
+  const capabilities = overview?.capabilities ?? PROVIDER_CAPABILITIES[activeProvider];
 
   return (
     <TooltipProvider delayDuration={120}>
@@ -270,14 +278,14 @@ export function DashboardView({
                     </div>
                   </div>
                   <p className="max-w-2xl text-sm leading-7 text-muted-foreground md:text-base">
-                    Monitor local Codex activity in one place, including recent
-                    session usage, plan-limit headroom, and token flow across
-                    your active workspaces.
+                    {capabilities.rateLimits
+                      ? `Monitor local ${providerLabel} activity, including session usage, plan-limit headroom, and token flow across your workspaces.`
+                      : `Monitor local ${providerLabel} sessions and token flow across your workspaces.`}
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <Badge className="bg-accent text-accent-foreground hover:bg-accent">
-                    Provider: Codex
+                    Provider: {providerLabel}
                   </Badge>
                   <Badge
                     variant="secondary"
@@ -292,6 +300,7 @@ export function DashboardView({
                     Scope: {selectedWorkspaceLabel}
                   </Badge>
                 </div>
+                <ProviderSwitcher {...providerSwitcher} />
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2 lg:w-[22rem]">
@@ -305,7 +314,8 @@ export function DashboardView({
                         5h plan limit
                       </p>
                       <p className="font-mono text-xl font-semibold">
-                        {formatRemainingPercent(
+                        {formatRateLimitRemainingPercent(
+                          capabilities,
                           latest?.primaryRateLimit?.usedPercent,
                         )}
                       </p>
@@ -322,7 +332,8 @@ export function DashboardView({
                         Weekly plan limit
                       </p>
                       <p className="font-mono text-xl font-semibold">
-                        {formatRemainingPercent(
+                        {formatRateLimitRemainingPercent(
+                          capabilities,
                           latest?.secondaryRateLimit?.usedPercent,
                         )}
                       </p>
@@ -902,8 +913,9 @@ export function DashboardView({
                       Session ledger
                     </CardTitle>
                     <CardDescription>
-                      Recent Codex sessions with model, status, token usage, and
-                      rate-limit load.
+                      {capabilities.rateLimits
+                        ? `Recent ${providerLabel} sessions with model, status, token usage, and rate-limit load.`
+                        : `Recent ${providerLabel} sessions with model, status, and token usage.`}
                     </CardDescription>
                   </div>
                   <Badge
@@ -967,7 +979,7 @@ export function DashboardView({
                               {formatNumber(session.totalUsage?.totalTokens)}
                             </TableCell>
                             <TableCell className="text-right font-mono">
-                              {formatPercent(session.primaryRateLimit?.usedPercent)}
+                              {formatRateLimitUsedPercent(capabilities, session.primaryRateLimit?.usedPercent)}
                             </TableCell>
                           </TableRow>
                         ))

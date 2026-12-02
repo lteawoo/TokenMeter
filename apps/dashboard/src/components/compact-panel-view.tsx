@@ -1,6 +1,8 @@
+import { PROVIDER_CAPABILITIES } from "@tokenmeter/core";
 import type { ComponentProps } from "react";
 import { ArrowRight, RefreshCw, Settings2 } from "lucide-react";
 
+import { ProviderSwitcher } from "@/components/provider-switcher";
 import { APP_VERSION_LABEL, UpdateActionCard } from "@/components/update-action-card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +15,7 @@ import {
   formatCompactTokenNumber,
   formatModelLabel,
   getProviderLabel,
-  getRemainingPercent,
+  formatRateLimitRemainingPercent,
   type ScopedUsageMetrics,
 } from "@/lib/usage-metrics";
 
@@ -65,6 +67,7 @@ type CompactPanelViewProps = {
     | "openDashboardView"
   >;
   metrics: ScopedUsageMetrics;
+  providerSwitcher: ComponentProps<typeof ProviderSwitcher>;
   workspaceSelector: ComponentProps<typeof PanelWorkspaceSelector>;
   updateAction: ComponentProps<typeof UpdateActionCard>;
 };
@@ -72,6 +75,7 @@ type CompactPanelViewProps = {
 export function CompactPanelView({
   runtime,
   metrics,
+  providerSwitcher,
   workspaceSelector,
   updateAction,
 }: CompactPanelViewProps) {
@@ -92,10 +96,10 @@ export function CompactPanelView({
     selectedWorkspaceScopeDetail,
   } = metrics;
   const appUpdateState = updateAction.state;
-  const providerLabel = getProviderLabel(overview?.provider);
+  const { activeProvider } = providerSwitcher;
+  const providerLabel = getProviderLabel(activeProvider);
+  const capabilities = overview?.capabilities ?? PROVIDER_CAPABILITIES[activeProvider];
   const compactUpdateCardVisible = shouldShowCompactUpdateCard(appUpdateState);
-  const primaryRemaining = getRemainingPercent(latest?.primaryRateLimit?.usedPercent);
-  const secondaryRemaining = getRemainingPercent(latest?.secondaryRateLimit?.usedPercent);
 
   return (
     <TooltipProvider delayDuration={120}>
@@ -142,6 +146,8 @@ export function CompactPanelView({
             </div>
           </div>
 
+          <ProviderSwitcher {...providerSwitcher} />
+
           {compactUpdateCardVisible ? (
             <UpdateActionCard {...updateAction} compact />
           ) : null}
@@ -180,11 +186,11 @@ export function CompactPanelView({
           <div className="grid grid-cols-2 gap-2">
             <CompactStatTile
               label="5h left"
-              value={`${primaryRemaining}%`}
+              value={formatRateLimitRemainingPercent(capabilities, latest?.primaryRateLimit?.usedPercent)}
             />
             <CompactStatTile
               label="Week left"
-              value={`${secondaryRemaining}%`}
+              value={formatRateLimitRemainingPercent(capabilities, latest?.secondaryRateLimit?.usedPercent)}
             />
             <CompactStatTile
               label="Input today"
