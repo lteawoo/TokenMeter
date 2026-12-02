@@ -61,7 +61,7 @@ open https://github.com/lteawoo/TokenMeter/releases/latest
 
 Current release artifact:
 
-- `TokenMeter_0.4.0_aarch64.dmg`
+- `TokenMeter_0.4.1_aarch64.dmg`
 - Apple Silicon macOS build
 
 ### Build From Source
