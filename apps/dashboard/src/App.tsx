@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { CodexSessionSummary, DailyUsageSummary } from "@tokenmeter/core";
 
 import { CompactPanelView } from "@/components/compact-panel-view";
@@ -28,15 +28,11 @@ function App() {
     [sessions],
   );
 
-  useEffect(() => {
-    if (
-      selectedWorkspace !== ALL_WORKSPACES_VALUE &&
-      !workspaceSummaries.some((summary) => summary.value === selectedWorkspace)
-    ) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- Reset the selection after a workspace disappears.
-      setSelectedWorkspace(ALL_WORKSPACES_VALUE);
-    }
-  }, [selectedWorkspace, workspaceSummaries]);
+  const activeWorkspace =
+    selectedWorkspace !== ALL_WORKSPACES_VALUE &&
+    !workspaceSummaries.some((summary) => summary.value === selectedWorkspace)
+      ? ALL_WORKSPACES_VALUE
+      : selectedWorkspace;
 
   const todayKey = getDateKeyFromIso(runtime.overview?.generatedAt);
   const dailyUsageRecords = runtime.overview?.dailyUsage ?? EMPTY_DAILY_USAGE;
@@ -45,10 +41,10 @@ function App() {
       sessions,
       dailyUsageRecords,
       workspaceSummaries,
-      selectedWorkspace,
+      selectedWorkspace: activeWorkspace,
       todayKey,
     }),
-    [sessions, dailyUsageRecords, workspaceSummaries, selectedWorkspace, todayKey],
+    [sessions, dailyUsageRecords, workspaceSummaries, activeWorkspace, todayKey],
   );
   const { filteredDailyUsageRecords } = metrics;
   const usageMetrics = useMemo(
@@ -57,7 +53,7 @@ function App() {
   );
   const workspaceSelector = {
     summaries: workspaceSummaries,
-    selectedValue: selectedWorkspace,
+    selectedValue: activeWorkspace,
     onSelect: setSelectedWorkspace,
     totalSessionCount: sessions.length,
   };
