@@ -1,5 +1,5 @@
 import { DEFAULT_APP_SETTINGS, applyThemeMode, type AppSettings } from "@/lib/app-settings";
-import { getAppSettings, getRuntimeKind } from "@/lib/codex-overview";
+import { getAppSettings, getRuntimeKind } from "@/lib/provider-overview";
 
 type BootstrapThemeDependencies = {
   getRuntimeKind?: () => "web" | "desktop";

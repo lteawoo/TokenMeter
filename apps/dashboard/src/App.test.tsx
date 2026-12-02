@@ -2,8 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
-  CodexOverview,
-  CodexSessionSummary,
+  UsageOverview,
+  SessionSummary,
   DailyUsageSummary,
   UsageTotals,
 } from "@tokenmeter/core";
@@ -24,7 +24,7 @@ function expectMetric(label: HTMLElement, value: string) {
   expect(within(label.parentElement!).getByText(value, { exact: true })).toBeVisible();
 }
 
-const getCodexOverviewMock = vi.hoisted(() => vi.fn());
+const getProviderOverviewMock = vi.hoisted(() => vi.fn());
 const checkForAppUpdatesMock = vi.hoisted(() => vi.fn());
 const getAppUpdateStateMock = vi.hoisted(() => vi.fn());
 const getDesktopWindowVisibilityMock = vi.hoisted(() => vi.fn());
@@ -46,9 +46,9 @@ let desktopWindowVisibilityListener:
   | null = null;
 let documentVisibilityState: DocumentVisibilityState = "visible";
 
-vi.mock("@/lib/codex-overview", () => ({
+vi.mock("@/lib/provider-overview", () => ({
   checkForAppUpdates: checkForAppUpdatesMock,
-  getCodexOverview: getCodexOverviewMock,
+  getProviderOverview: getProviderOverviewMock,
   getAppUpdateState: getAppUpdateStateMock,
   getDesktopWindowVisibility: getDesktopWindowVisibilityMock,
   getAppSettings: getAppSettingsMock,
@@ -97,8 +97,8 @@ function createUsageTotals(totalTokens: number): UsageTotals {
 }
 
 function createSession(
-  overrides: Partial<CodexSessionSummary> & Pick<CodexSessionSummary, "id" | "cwd" | "updatedAt">,
-): CodexSessionSummary {
+  overrides: Partial<SessionSummary> & Pick<SessionSummary, "id" | "cwd" | "updatedAt">,
+): SessionSummary {
   return {
     id: overrides.id,
     filePath: `/tmp/${overrides.id}.jsonl`,
@@ -136,8 +136,9 @@ function createDailyUsage(
   };
 }
 
-const overview: CodexOverview = {
+const overview: UsageOverview = {
   provider: "codex",
+  capabilities: { rateLimits: true, reasoningTokens: true },
   generatedAt: "2026-03-22T08:40:00.000Z",
   sessionsDir: "/Users/twlee/.codex/sessions",
   sessions: [
@@ -211,8 +212,10 @@ function emitDesktopWindowVisibility(visible: boolean) {
   desktopWindowVisibilityListener?.(visible);
 }
 
-const desktopSettings = {
+const desktopSettings: AppSettings = {
   codexRootPath: "/Users/twlee/.codex",
+  activeProvider: "codex",
+  antigravityRootPath: "/Users/twlee/.gemini/antigravity-cli",
   themeMode: "light" as const,
   trayMetricMode: "both" as const,
   trayPresentationMode: "text-only" as const,
@@ -231,7 +234,7 @@ const latestAppUpdateState: AppUpdateState = {
 describe("App workspace scope selection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getCodexOverviewMock.mockResolvedValue(overview);
+    getProviderOverviewMock.mockResolvedValue(overview);
     checkForAppUpdatesMock.mockResolvedValue(latestAppUpdateState);
     getAppUpdateStateMock.mockResolvedValue(latestAppUpdateState);
     getDesktopWindowVisibilityMock.mockResolvedValue(true);
@@ -360,7 +363,7 @@ describe("App workspace scope selection", () => {
         },
       }),
     );
-    getCodexOverviewMock.mockResolvedValue({ ...overview, dailyUsage });
+    getProviderOverviewMock.mockResolvedValue({ ...overview, dailyUsage });
     render(<App />);
     await screen.findByText("Scope: All workspaces");
     const usagePanel = await openDashboardTab("Usage");
@@ -456,7 +459,7 @@ describe("App workspace scope selection", () => {
   });
 
   it("shows zero-filled overview metrics and empty Usage and Sessions states", async () => {
-    getCodexOverviewMock.mockResolvedValue({
+    getProviderOverviewMock.mockResolvedValue({
       ...overview,
       sessions: [],
       dailyUsage: [],
@@ -550,6 +553,7 @@ describe("App workspace scope selection", () => {
 
     await waitFor(() => {
       expect(saveAppSettingsMock).toHaveBeenCalledWith({
+        ...desktopSettings,
         codexRootPath: "/Users/twlee/projects/.codex",
         themeMode: "light",
         trayMetricMode: "five-hour",
@@ -633,23 +637,23 @@ describe("App workspace scope selection", () => {
       render(<App />);
 
       await vi.advanceTimersByTimeAsync(0);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(1);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(15_000);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(2);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(2);
 
       setDocumentVisibilityState("hidden");
       await vi.advanceTimersByTimeAsync(45_000);
 
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(2);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(2);
 
       setDocumentVisibilityState("visible");
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(3);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(3);
 
       await vi.advanceTimersByTimeAsync(15_000);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(4);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(4);
     } finally {
       vi.useRealTimers();
     }
@@ -663,29 +667,29 @@ describe("App workspace scope selection", () => {
       render(<App />);
 
       await vi.advanceTimersByTimeAsync(0);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(1);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(1);
 
       await vi.advanceTimersByTimeAsync(15_000);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(2);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(2);
 
       setDocumentVisibilityState("hidden");
       await vi.advanceTimersByTimeAsync(30_000);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(2);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(2);
 
       setDocumentVisibilityState("visible");
       await vi.advanceTimersByTimeAsync(0);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(3);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(3);
 
       emitDesktopWindowVisibility(false);
       await vi.advanceTimersByTimeAsync(30_000);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(3);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(3);
 
       emitDesktopWindowVisibility(true);
       await vi.advanceTimersByTimeAsync(0);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(4);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(4);
 
       await vi.advanceTimersByTimeAsync(15_000);
-      expect(getCodexOverviewMock).toHaveBeenCalledTimes(5);
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(5);
     } finally {
       vi.useRealTimers();
     }
@@ -702,7 +706,7 @@ describe("App workspace scope selection", () => {
       render(<App />);
 
       await waitFor(() => {
-        expect(getCodexOverviewMock).toHaveBeenCalledTimes(1);
+        expect(getProviderOverviewMock).toHaveBeenCalledTimes(1);
       });
 
       await waitFor(() => {

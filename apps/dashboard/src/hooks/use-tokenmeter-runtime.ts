@@ -1,5 +1,5 @@
-import { startTransition, useCallback, useEffect, useRef, useState } from "react";
-import type { CodexOverview } from "@tokenmeter/core";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ProviderId, UsageOverview } from "@tokenmeter/core";
 
 import {
   DEFAULT_APP_SETTINGS,
@@ -13,7 +13,7 @@ import {
 import {
   checkForAppUpdates,
   getAppUpdateState,
-  getCodexOverview,
+  getProviderOverview,
   getAppSettings,
   getDesktopWindowVisibility,
   getRuntimeKind,
@@ -24,7 +24,7 @@ import {
   openDashboardView,
   openDashboardSettingsView,
   saveAppSettings,
-} from "@/lib/codex-overview";
+} from "@/lib/provider-overview";
 
 const DASHBOARD_REFRESH_INTERVAL_MS = 15_000;
 const PANEL_REFRESH_INTERVAL_MS = 60_000;
@@ -55,9 +55,16 @@ function isDocumentVisible() {
   return document.visibilityState === "visible";
 }
 
+function getActiveRootPath(settings: AppSettings) {
+  return settings.activeProvider === "codex"
+    ? settings.codexRootPath
+    : settings.antigravityRootPath;
+}
+
 export function useTokenMeterRuntime() {
-  const [overview, setOverview] = useState<CodexOverview | null>(null);
+  const [overview, setOverview] = useState<UsageOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [providerError, setProviderError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [overviewPending, setOverviewPending] = useState(false);
   const [manualRefreshFeedback, setManualRefreshFeedback] = useState(false);
@@ -81,15 +88,55 @@ export function useTokenMeterRuntime() {
     isDesktop ? true : isDocumentVisible(),
   );
   const [documentVisible, setDocumentVisible] = useState(() => isDocumentVisible());
-  const overviewRef = useRef<CodexOverview | null>(null);
-  const requestInFlightRef = useRef(false);
+  const overviewRef = useRef<UsageOverview | null>(null);
+  const requestInFlightRef = useRef<symbol | null>(null);
   const settingsRef = useRef<AppSettings>(DEFAULT_APP_SETTINGS);
+  const persistedSettingsRef = useRef<AppSettings>(DEFAULT_APP_SETTINGS);
+  const pendingSettingsSaveRef = useRef<Promise<AppSettings> | null>(null);
   const manualRefreshTimerRef = useRef<number | null>(null);
   const surfaceVisible = isDesktop ? windowVisible && documentVisible : documentVisible;
 
-  useEffect(() => {
-    settingsRef.current = settings;
-  }, [settings]);
+  const activeProvider = settings.activeProvider;
+  const activeRootPath = getActiveRootPath(settings);
+
+  const applySettings = useCallback((nextSettings: AppSettings) => {
+    const previousSettings = settingsRef.current;
+    if (
+      previousSettings.activeProvider !== nextSettings.activeProvider ||
+      getActiveRootPath(previousSettings) !== getActiveRootPath(nextSettings)
+    ) {
+      requestInFlightRef.current = null;
+      overviewRef.current = null;
+      setOverview(null);
+      setError(null);
+      setLoading(true);
+      setOverviewPending(false);
+    }
+    settingsRef.current = nextSettings;
+    setSettings(nextSettings);
+  }, []);
+
+  const persistDesktopSettings = useCallback((update: (saved: AppSettings) => AppSettings) => {
+    // Serialize writes so a slower selection cannot replace a newer selection on disk.
+    const previousSave = pendingSettingsSaveRef.current?.catch(() => undefined);
+    const save = Promise.resolve(previousSave)
+      .then(() => saveAppSettings(update(persistedSettingsRef.current)))
+      .then((savedSettings) => {
+        persistedSettingsRef.current = savedSettings;
+        if (pendingSettingsSaveRef.current === save) {
+          applySettings(savedSettings);
+        }
+        return savedSettings;
+      })
+      .finally(() => {
+        if (pendingSettingsSaveRef.current === save) {
+          pendingSettingsSaveRef.current = null;
+        }
+      });
+
+    pendingSettingsSaveRef.current = save;
+    return save;
+  }, [applySettings]);
 
   useEffect(() => {
     return () => {
@@ -181,75 +228,113 @@ export function useTokenMeterRuntime() {
     };
   }, [desktopWindowView, isDesktop]);
 
-  const hydrateSettings = useCallback(async () => {
-    if (!isDesktop) {
-      setSettingsLoaded(true);
-      return;
+  useEffect(() => {
+    let cancelled = false;
+
+    async function hydrateSettings() {
+      try {
+        if (isDesktop) {
+          const payload = await getAppSettings();
+          if (!cancelled) {
+            persistedSettingsRef.current = payload;
+            applySettings(payload);
+          }
+        }
+      } catch (requestError) {
+        if (!cancelled) {
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Failed to load TokenMeter settings.",
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setSettingsLoaded(true);
+        }
+      }
     }
 
-    try {
-      const payload = await getAppSettings();
-      startTransition(() => {
-        settingsRef.current = payload;
-        setSettings(payload);
-        setSettingsDraft(payload);
-      });
-    } catch (requestError) {
-      startTransition(() => {
-        setError(
-          requestError instanceof Error
-            ? requestError.message
-            : "Failed to load TokenMeter settings.",
-        );
-      });
-    } finally {
-      setSettingsLoaded(true);
-    }
-  }, [isDesktop]);
+    void hydrateSettings();
+    return () => {
+      cancelled = true;
+    };
+  }, [applySettings, isDesktop]);
 
   const loadOverview = useCallback(async () => {
-    if (requestInFlightRef.current) {
+    if (requestInFlightRef.current !== null) {
       return;
     }
 
-    requestInFlightRef.current = true;
+    const request = Symbol();
+    requestInFlightRef.current = request;
     setOverviewPending(true);
     const startedAt = Date.now();
-    const initialLoad = overviewRef.current === null;
+    const provider = settingsRef.current.activeProvider;
 
-    if (initialLoad) {
+    if (overviewRef.current === null) {
       setLoading(true);
     }
 
     try {
-      const payload = await getCodexOverview();
-      startTransition(() => {
+      const payload = await getProviderOverview(provider);
+      if (requestInFlightRef.current === request) {
         overviewRef.current = payload;
         setOverview(payload);
         setError(null);
-      });
+      }
     } catch (requestError) {
-      startTransition(() => {
+      if (requestInFlightRef.current === request) {
         setError(
           requestError instanceof Error
             ? requestError.message
             : "Failed to load TokenMeter data.",
         );
-      });
+      }
     } finally {
-      const elapsedMs = Date.now() - startedAt;
-      const remainingSpinnerMs = Math.max(0, MIN_OVERVIEW_SPINNER_MS - elapsedMs);
-      if (remainingSpinnerMs > 0) {
+      const remainingSpinnerMs = MIN_OVERVIEW_SPINNER_MS - (Date.now() - startedAt);
+      if (requestInFlightRef.current === request && remainingSpinnerMs > 0) {
         await new Promise((resolve) => {
           window.setTimeout(resolve, remainingSpinnerMs);
         });
       }
 
-      requestInFlightRef.current = false;
-      setOverviewPending(false);
-      setLoading(false);
+      if (requestInFlightRef.current === request) {
+        requestInFlightRef.current = null;
+        setOverviewPending(false);
+        setLoading(false);
+      }
     }
   }, []);
+
+  const selectProvider = useCallback(async (provider: ProviderId) => {
+    const currentSettings = settingsRef.current;
+    if (provider === currentSettings.activeProvider) {
+      return;
+    }
+
+    const nextSettings = { ...currentSettings, activeProvider: provider };
+    setProviderError(null);
+    applySettings(nextSettings);
+    void loadOverview();
+    if (!isDesktop) {
+      return;
+    }
+
+    try {
+      await persistDesktopSettings((saved) => ({ ...saved, activeProvider: provider }));
+    } catch (requestError) {
+      if (pendingSettingsSaveRef.current === null && settingsRef.current === nextSettings) {
+        applySettings(persistedSettingsRef.current);
+        void loadOverview();
+        setProviderError(
+          requestError instanceof Error
+            ? requestError.message
+            : "Failed to save the selected provider.",
+        );
+      }
+    }
+  }, [applySettings, isDesktop, loadOverview, persistDesktopSettings]);
 
   const triggerManualOverviewRefresh = useCallback(async () => {
     if (manualRefreshTimerRef.current !== null) {
@@ -267,10 +352,6 @@ export function useTokenMeterRuntime() {
   }, [loadOverview]);
 
   useEffect(() => {
-    void hydrateSettings();
-  }, [hydrateSettings]);
-
-  useEffect(() => {
     if (!settingsOpen) {
       setSettingsDraft(settings);
     }
@@ -285,17 +366,13 @@ export function useTokenMeterRuntime() {
     let detach: (() => void) | undefined;
 
     void listenForAppSettingsUpdates((nextSettings) => {
-      if (cancelled) {
+      if (cancelled || pendingSettingsSaveRef.current !== null) {
         return;
       }
 
-      startTransition(() => {
-        settingsRef.current = nextSettings;
-        setSettings(nextSettings);
-        if (!settingsOpen) {
-          setSettingsDraft(nextSettings);
-        }
-      });
+      persistedSettingsRef.current = nextSettings;
+      setProviderError(null);
+      applySettings(nextSettings);
     }).then((unlisten) => {
       if (cancelled) {
         unlisten();
@@ -309,7 +386,7 @@ export function useTokenMeterRuntime() {
       cancelled = true;
       detach?.();
     };
-  }, [isDesktop, settingsOpen]);
+  }, [applySettings, isDesktop]);
 
   useEffect(() => {
     if (!isDesktop) {
@@ -401,7 +478,7 @@ export function useTokenMeterRuntime() {
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [isDesktopPanel, loadOverview, settingsLoaded, surfaceVisible]);
+  }, [activeProvider, activeRootPath, isDesktopPanel, loadOverview, settingsLoaded, surfaceVisible]);
 
   const handleSaveSettings = useCallback(
     async (nextSettings: AppSettings) => {
@@ -409,15 +486,14 @@ export function useTokenMeterRuntime() {
       setSettingsSaving(true);
 
       try {
-        const savedSettings = isDesktop
-          ? await saveAppSettings(nextSettings)
-          : nextSettings;
+        const draft = { ...nextSettings, activeProvider: settingsRef.current.activeProvider };
+        if (isDesktop) {
+          await persistDesktopSettings(() => draft);
+        } else {
+          applySettings(draft);
+        }
 
-        startTransition(() => {
-          settingsRef.current = savedSettings;
-          setSettings(savedSettings);
-        });
-
+        setProviderError(null);
         await loadOverview();
         setSettingsOpen(false);
       } catch (requestError) {
@@ -430,7 +506,7 @@ export function useTokenMeterRuntime() {
         setSettingsSaving(false);
       }
     },
-    [isDesktop, loadOverview],
+    [applySettings, isDesktop, loadOverview, persistDesktopSettings],
   );
 
   const handleCheckForUpdates = useCallback(async () => {
@@ -516,7 +592,10 @@ export function useTokenMeterRuntime() {
     surfaceVisible,
     overview,
     loading,
-    error,
+    error: providerError ?? error,
+    activeProvider,
+    selectProvider,
+    settingsLoaded,
     refreshControlPending: overviewPending || manualRefreshFeedback,
     triggerManualOverviewRefresh,
     settings,

@@ -1,7 +1,9 @@
 import type {
-  CodexOverview,
-  CodexSessionSummary,
   DailyUsageSummary,
+  ProviderCapabilities,
+  ProviderId,
+  SessionSummary,
+  UsageOverview,
 } from "@tokenmeter/core";
 
 import {
@@ -32,20 +34,22 @@ export function formatCompactTokenNumber(value: number | null | undefined) {
   return numericValue.toLocaleString();
 }
 
-export function formatPercent(value: number | null | undefined) {
-  return `${Math.round(value ?? 0)}%`;
+export function formatRateLimitUsedPercent(
+  capabilities: ProviderCapabilities,
+  value: number | null | undefined,
+) {
+  return capabilities.rateLimits ? `${Math.round(value ?? 0)}%` : "N/A";
 }
 
-export function formatRemainingPercent(value: number | null | undefined) {
-  return `${Math.max(0, 100 - Math.round(value ?? 0))}%`;
+export function formatRateLimitRemainingPercent(
+  capabilities: ProviderCapabilities,
+  value: number | null | undefined,
+) {
+  return capabilities.rateLimits ? `${Math.max(0, 100 - Math.round(value ?? 0))}%` : "N/A";
 }
 
 export function formatSharePercent(value: number | null | undefined) {
   return `${(value ?? 0).toFixed(1)}%`;
-}
-
-export function getRemainingPercent(value: number | null | undefined) {
-  return Math.max(0, 100 - Math.round(value ?? 0));
 }
 
 export function formatTime(value: string | null | undefined) {
@@ -92,7 +96,7 @@ export function formatShortDateKey(value: string) {
   return month && day ? `${month}/${day}` : value;
 }
 
-export function formatModelLabel(session: Pick<CodexSessionSummary, "model" | "effort"> | null) {
+export function formatModelLabel(session: Pick<SessionSummary, "model" | "effort"> | null) {
   if (!session?.model) {
     return "-";
   }
@@ -104,12 +108,8 @@ export function formatModelLabel(session: Pick<CodexSessionSummary, "model" | "e
   return `${session.model} · ${session.effort}`;
 }
 
-export function getProviderLabel(provider: CodexOverview["provider"] | null | undefined) {
-  if (!provider) {
-    return "Codex";
-  }
-
-  return provider.charAt(0).toUpperCase() + provider.slice(1);
+export function getProviderLabel(provider: ProviderId | null | undefined) {
+  return provider === "antigravity" ? "Antigravity" : "Codex";
 }
 
 export type UsagePeriod = "7d" | "30d" | "all";
@@ -120,7 +120,7 @@ export const USAGE_PERIOD_OPTIONS: Array<{ label: string; value: UsagePeriod }> 
   { label: "All", value: "all" },
 ];
 
-export type DailyChartPoint = CodexOverview["totals"] & {
+export type DailyChartPoint = UsageOverview["totals"] & {
   date: string;
   label: string;
   dailyTokens: number;
@@ -130,7 +130,7 @@ export type WorkspaceUsageSummary = {
   value: string;
   label: string;
   sessionCount: number;
-  usage: CodexOverview["totals"];
+  usage: UsageOverview["totals"];
 };
 
 export type TopSessionChartPoint = {
@@ -141,8 +141,8 @@ export type TopSessionChartPoint = {
 };
 
 export type ScopedUsageMetrics = {
-  filteredSessions: CodexSessionSummary[];
-  latest: CodexSessionSummary | null;
+  filteredSessions: SessionSummary[];
+  latest: SessionSummary | null;
   filteredDailyUsageRecords: DailyUsageSummary[];
   dailyChartData: DailyChartPoint[];
   todayDailyUsage: DailyChartPoint;
@@ -155,7 +155,7 @@ export type ScopedUsageMetrics = {
   topSessionChartData: TopSessionChartPoint[];
 };
 
-const ZERO_USAGE_TOTALS: CodexOverview["totals"] = {
+const ZERO_USAGE_TOTALS: UsageOverview["totals"] = {
   inputTokens: 0,
   cachedInputTokens: 0,
   outputTokens: 0,
@@ -164,8 +164,8 @@ const ZERO_USAGE_TOTALS: CodexOverview["totals"] = {
 };
 
 function addUsageTotals(
-  left: CodexOverview["totals"],
-  right: CodexSessionSummary["totalUsage"] | CodexSessionSummary["lastUsage"],
+  left: UsageOverview["totals"],
+  right: SessionSummary["totalUsage"] | SessionSummary["lastUsage"],
 ) {
   if (!right) {
     return left;
@@ -228,7 +228,7 @@ export function aggregateDailyUsageForPeriod(
   todayKey: string,
   period: UsagePeriod,
 ): DailyChartPoint[] {
-  const usageByDate = new Map<string, CodexOverview["totals"]>();
+  const usageByDate = new Map<string, UsageOverview["totals"]>();
 
   records.forEach((record) => {
     usageByDate.set(
@@ -300,7 +300,7 @@ export function buildScopedUsageMetrics({
   selectedWorkspace,
   todayKey,
 }: {
-  sessions: CodexSessionSummary[];
+  sessions: SessionSummary[];
   dailyUsageRecords: DailyUsageSummary[];
   workspaceSummaries: WorkspaceScopeSummary[];
   selectedWorkspace: string;

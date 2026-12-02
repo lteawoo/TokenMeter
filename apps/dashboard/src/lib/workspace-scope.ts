@@ -1,4 +1,4 @@
-import type { CodexSessionSummary } from "@tokenmeter/core";
+import type { SessionSummary } from "@tokenmeter/core";
 
 export const ALL_WORKSPACES_VALUE = "all";
 
@@ -12,7 +12,7 @@ export type WorkspaceScopeSummary = {
   isLatest: boolean;
 };
 
-export function getWorkspaceValue(session: CodexSessionSummary) {
+export function getWorkspaceValue(session: SessionSummary) {
   return session.cwd ?? session.filePath;
 }
 
@@ -21,7 +21,7 @@ export function getWorkspaceLabel(path: string) {
 }
 
 export function buildWorkspaceScopeSummaries(
-  sessions: CodexSessionSummary[],
+  sessions: SessionSummary[],
 ): WorkspaceScopeSummary[] {
   const summaryMap = new Map<string, WorkspaceScopeSummary>();
 

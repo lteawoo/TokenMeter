@@ -114,7 +114,7 @@ export function SettingsSheet({
         className={
           compact
             ? "flex h-full w-full flex-col overflow-hidden rounded-[22px] border-border/80 bg-card/95 shadow-2xl"
-            : "w-full max-w-2xl border-border/80 bg-card/95 shadow-2xl"
+            : "flex max-h-full w-full max-w-2xl flex-col overflow-hidden border-border/80 bg-card/95 shadow-2xl"
         }
         role="dialog"
       >
@@ -123,15 +123,17 @@ export function SettingsSheet({
             Settings
           </CardTitle>
           <CardDescription>
-            Configure the Codex source path, app theme, and menu bar display.
+            Configure provider data paths, app theme, and menu bar display.
           </CardDescription>
         </CardHeader>
         <CardContent
           className={
-            compact ? "flex min-h-0 flex-1 flex-col gap-4 overflow-hidden" : "grid gap-6"
+            compact
+              ? "flex min-h-0 flex-1 flex-col gap-4 overflow-hidden"
+              : "flex min-h-0 flex-col gap-6 overflow-hidden"
           }
         >
-          <div className={compact ? "grid gap-4 overflow-y-auto pr-1" : "grid gap-6"}>
+          <div className={compact ? "grid gap-4 overflow-y-auto pr-1" : "grid gap-6 overflow-y-auto pr-1"}>
             <div className="grid gap-2">
               <label
                 className="text-xs uppercase tracking-[0.18em] text-muted-foreground"
@@ -154,34 +156,62 @@ export function SettingsSheet({
               />
               <p className="text-xs text-muted-foreground">
                 {runtimeKind === "desktop"
-                  ? "Desktop mode validates this root and reads Codex session logs from the sessions subdirectory."
+                  ? "Choose the Codex data directory or its sessions subdirectory."
                   : "Browser preview does not persist this path. Use TOKENMETER_CODEX_ROOT as the Codex root in the local server environment instead."}
               </p>
             </div>
 
-          <OptionGroup
-            legend="Theme"
-            onChange={(themeMode) =>
-              onChange({
-                ...settings,
-                themeMode,
-              })
-            }
-            options={THEME_OPTIONS}
-            value={settings.themeMode}
-          />
+            <div className="grid gap-2">
+              <label
+                className="text-xs uppercase tracking-[0.18em] text-muted-foreground"
+                htmlFor="antigravity-root-path"
+              >
+                Antigravity root
+              </label>
+              <input
+                aria-describedby="antigravity-root-path-help"
+                className="h-11 rounded-xl border border-border/70 bg-background px-3 text-sm text-foreground outline-none transition focus:border-ring"
+                disabled={runtimeKind !== "desktop"}
+                id="antigravity-root-path"
+                onChange={(event) =>
+                  onChange({
+                    ...settings,
+                    antigravityRootPath: event.target.value,
+                  })
+                }
+                placeholder="~/.gemini/antigravity-cli"
+                value={settings.antigravityRootPath}
+              />
+              <p className="text-xs text-muted-foreground" id="antigravity-root-path-help">
+                {runtimeKind === "desktop"
+                  ? "Choose the Antigravity data directory or its brain subdirectory."
+                  : "Set TOKENMETER_ANTIGRAVITY_ROOT in the local server environment."}
+              </p>
+            </div>
 
-          <OptionGroup
-            legend="Tray metric"
-            onChange={(trayMetricMode) =>
-              onChange({
-                ...settings,
-                trayMetricMode,
-              })
-            }
-            options={TRAY_METRIC_OPTIONS}
-            value={settings.trayMetricMode}
-          />
+            <OptionGroup
+              legend="Theme"
+              onChange={(themeMode) =>
+                onChange({
+                  ...settings,
+                  themeMode,
+                })
+              }
+              options={THEME_OPTIONS}
+              value={settings.themeMode}
+            />
+
+            <OptionGroup
+              legend="Tray metric"
+              onChange={(trayMetricMode) =>
+                onChange({
+                  ...settings,
+                  trayMetricMode,
+                })
+              }
+              options={TRAY_METRIC_OPTIONS}
+              value={settings.trayMetricMode}
+            />
 
             {error ? (
               <div className="rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -192,7 +222,7 @@ export function SettingsSheet({
             {supplementaryContent}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-border/70 pt-3">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border/70 pt-3">
             <Button onClick={onClose} type="button" variant="ghost">
               Cancel
             </Button>
