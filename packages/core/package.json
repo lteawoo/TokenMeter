@@ -8,8 +8,10 @@
   ],
   "exports": {
     ".": "./dist/index.js",
+    "./antigravity": "./dist/antigravity.js",
     "./codex": "./dist/codex.js",
-    "./models": "./dist/models.js"
+    "./models": "./dist/models.js",
+    "./usage": "./dist/usage.js"
   },
   "types": "./dist/index.d.ts",
   "scripts": {

@@ -5,11 +5,17 @@ import path from "node:path";
 import readline from "node:readline";
 
 import type {
-  CodexSessionSummary,
+  SessionSummary,
   DailyUsageSummary,
   RateLimitSnapshot,
   UsageTotals,
 } from "./models.js";
+import {
+  addDailyUsage,
+  aggregateDailyUsage,
+  formatLocalDateKey,
+  toUsageNumber,
+} from "./usage.js";
 
 type TokenUsagePayload = {
   total_token_usage?: {
@@ -54,13 +60,6 @@ type ParsedSessionEvent = {
   };
 };
 
-const ZERO_USAGE: UsageTotals = {
-  inputTokens: 0,
-  cachedInputTokens: 0,
-  outputTokens: 0,
-  reasoningOutputTokens: 0,
-  totalTokens: 0,
-};
 const PREFERRED_PLAN_LIMIT_ID = "codex";
 const DEFAULT_DAILY_WINDOW_DAYS = 30;
 const SESSION_PARSE_BATCH_SIZE = 8;
@@ -70,12 +69,6 @@ export const DEFAULT_CODEX_SESSIONS_DIR = path.join(
   ".codex",
   "sessions",
 );
-
-function toUsageNumber(value: unknown) {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : 0;
-}
 
 function toUsageTotals(value?: {
   input_tokens?: number;
@@ -130,7 +123,7 @@ function shouldReplaceRateLimits(
   return true;
 }
 
-function createEmptySessionSummary(filePath: string): CodexSessionSummary {
+function createEmptySessionSummary(filePath: string): SessionSummary {
   const fileName = path.basename(filePath);
 
   return {
@@ -176,14 +169,6 @@ function getUsageDelta(
   };
 }
 
-function formatLocalDateKey(value: Date) {
-  const year = value.getFullYear();
-  const month = `${value.getMonth() + 1}`.padStart(2, "0");
-  const day = `${value.getDate()}`.padStart(2, "0");
-
-  return `${year}-${month}-${day}`;
-}
-
 function localDateKeyFromTimestamp(
   timestamp: string | undefined,
   fallback: Date,
@@ -196,36 +181,6 @@ function localDateKeyFromTimestamp(
   }
 
   return formatLocalDateKey(fallback);
-}
-
-function dailyUsageKey(date: string, cwd: string | null, filePath: string) {
-  return `${date}\u0000${cwd ?? filePath}`;
-}
-
-function addDailyUsage(
-  dailyUsageByKey: Map<string, DailyUsageSummary>,
-  options: {
-    date: string;
-    cwd: string | null;
-    filePath: string;
-    usage: UsageTotals;
-  },
-) {
-  const key = dailyUsageKey(options.date, options.cwd, options.filePath);
-  const existing = dailyUsageByKey.get(key);
-
-  if (existing) {
-    existing.usage = addUsage(existing.usage, options.usage);
-    return;
-  }
-
-  dailyUsageByKey.set(key, {
-    date: options.date,
-    cwd: options.cwd,
-    filePath: options.cwd ? null : options.filePath,
-    sessionCount: 1,
-    usage: cloneUsageTotals(options.usage),
-  });
 }
 
 async function collectJsonlFiles(rootDir: string): Promise<string[]> {
@@ -249,7 +204,7 @@ async function collectJsonlFiles(rootDir: string): Promise<string[]> {
 }
 
 type ParsedCodexSessionFile = {
-  summary: CodexSessionSummary;
+  summary: SessionSummary;
   dailyUsage: DailyUsageSummary[];
 };
 
@@ -336,52 +291,6 @@ async function parseCodexSessionFile(
   };
 }
 
-function addUsage(left: UsageTotals, right: UsageTotals | null): UsageTotals {
-  if (!right) {
-    return left;
-  }
-
-  return {
-    inputTokens: left.inputTokens + right.inputTokens,
-    cachedInputTokens: left.cachedInputTokens + right.cachedInputTokens,
-    outputTokens: left.outputTokens + right.outputTokens,
-    reasoningOutputTokens:
-      left.reasoningOutputTokens + right.reasoningOutputTokens,
-    totalTokens: left.totalTokens + right.totalTokens,
-  };
-}
-
-function aggregateDailyUsage(records: DailyUsageSummary[]): DailyUsageSummary[] {
-  const dailyUsageByKey = new Map<string, DailyUsageSummary>();
-
-  records.forEach((record) => {
-    const key = dailyUsageKey(record.date, record.cwd, record.filePath ?? "");
-    const existing = dailyUsageByKey.get(key);
-
-    if (existing) {
-      existing.sessionCount += record.sessionCount;
-      existing.usage = addUsage(existing.usage, record.usage);
-      return;
-    }
-
-    dailyUsageByKey.set(key, {
-      ...record,
-      usage: cloneUsageTotals(record.usage),
-    });
-  });
-
-  return Array.from(dailyUsageByKey.values()).sort((left, right) => {
-    const dateComparison = left.date.localeCompare(right.date);
-    if (dateComparison !== 0) {
-      return dateComparison;
-    }
-
-    return (left.cwd ?? left.filePath ?? "").localeCompare(
-      right.cwd ?? right.filePath ?? "",
-    );
-  });
-}
-
 async function parseSessionFilesInBatches(filePaths: string[]) {
   const parsedFiles: ParsedCodexSessionFile[] = [];
 
@@ -398,7 +307,7 @@ async function parseSessionFilesInBatches(filePaths: string[]) {
 export async function listRecentCodexSessions(options?: {
   limit?: number;
   rootDir?: string;
-}): Promise<CodexSessionSummary[]> {
+}): Promise<SessionSummary[]> {
   const rootDir = options?.rootDir ?? DEFAULT_CODEX_SESSIONS_DIR;
   const limit = options?.limit ?? 12;
 
@@ -436,7 +345,7 @@ export async function getCodexOverviewData(options?: {
   rootDir?: string;
   dailyWindowDays?: number;
 }): Promise<{
-  sessions: CodexSessionSummary[];
+  sessions: SessionSummary[];
   dailyUsage: DailyUsageSummary[];
 }> {
   const rootDir = options?.rootDir ?? DEFAULT_CODEX_SESSIONS_DIR;
@@ -486,25 +395,6 @@ export async function getCodexOverviewData(options?: {
     sessions: sortedSessions,
     dailyUsage: aggregateDailyUsage(
       parsedFiles.flatMap((result) => result.dailyUsage),
-    ),
-  };
-}
-
-export function summariseCodexSessions(
-  sessions: CodexSessionSummary[],
-  dailyUsage: DailyUsageSummary[] = [],
-) {
-  return {
-    latestSession: sessions[0] ?? null,
-    sessions,
-    dailyUsage,
-    totals: sessions.reduce(
-      (acc, session) => addUsage(acc, session.totalUsage),
-      ZERO_USAGE,
-    ),
-    lastTurnTotals: sessions.reduce(
-      (acc, session) => addUsage(acc, session.lastUsage),
-      ZERO_USAGE,
     ),
   };
 }
