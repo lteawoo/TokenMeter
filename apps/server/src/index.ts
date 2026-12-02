@@ -3,11 +3,12 @@ import path from "node:path";
 import cors from "cors";
 import express from "express";
 import {
-  isProviderId,
+  isProviderScope,
   PROVIDER_CAPABILITIES,
+  type ProviderId,
   type UsageOverview,
 } from "@tokenmeter/core/models";
-import { summariseUsageSessions } from "@tokenmeter/core/usage";
+import { mergeProviderOverviews, summariseUsageSessions } from "@tokenmeter/core/usage";
 import {
   DEFAULT_ANTIGRAVITY_ROOT_DIR,
   getAntigravityOverviewData,
@@ -30,6 +31,14 @@ const antigravityRootPath = path.resolve(
 app.use(cors());
 app.use(express.json());
 
+async function readProviderOverview(provider: ProviderId, limit: number) {
+  const isCodex = provider === "codex";
+  const sessionsDir = isCodex ? codexRootPath : antigravityRootPath;
+  const getOverviewData = isCodex ? getCodexOverviewData : getAntigravityOverviewData;
+  const data = await getOverviewData({ limit, rootDir: sessionsDir });
+  return { provider, sessionsDir, ...data };
+}
+
 app.get("/api/health", (_req, res) => {
   res.json({
     status: "ok",
@@ -40,7 +49,7 @@ app.get("/api/health", (_req, res) => {
 
 app.get("/api/providers/:provider/overview", async (req, res) => {
   const { provider } = req.params;
-  if (!isProviderId(provider)) {
+  if (!isProviderScope(provider)) {
     res.status(400).json({ error: `Unknown provider: ${provider}` });
     return;
   }
@@ -51,10 +60,16 @@ app.get("/api/providers/:provider/overview", async (req, res) => {
   );
 
   try {
-    const isCodex = provider === "codex";
-    const rootDir = isCodex ? codexRootPath : antigravityRootPath;
-    const getOverviewData = isCodex ? getCodexOverviewData : getAntigravityOverviewData;
-    const overviewData = await getOverviewData({ limit, rootDir });
+    if (provider === "all") {
+      const overviews = await Promise.all([
+        readProviderOverview("codex", limit),
+        readProviderOverview("antigravity", limit),
+      ]);
+      res.json(mergeProviderOverviews(overviews, limit));
+      return;
+    }
+
+    const overviewData = await readProviderOverview(provider, limit);
     const summary = summariseUsageSessions(
       overviewData.sessions,
       overviewData.dailyUsage,
@@ -64,7 +79,7 @@ app.get("/api/providers/:provider/overview", async (req, res) => {
       provider,
       capabilities: PROVIDER_CAPABILITIES[provider],
       generatedAt: new Date().toISOString(),
-      sessionsDir: rootDir,
+      sessionsDir: overviewData.sessionsDir,
       ...summary,
     };
     res.json(overview);
