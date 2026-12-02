@@ -309,40 +309,44 @@ export function DashboardView({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2 lg:w-[22rem]">
-                <Card className="border-border/80 bg-secondary/60">
-                  <CardContent className="flex items-center gap-3 p-4">
-                    <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
-                      <ShieldCheck className="size-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                        5h plan limit{rateLimitSuffix}
-                      </p>
-                      <p className="font-mono text-xl font-semibold">
-                        {formatRateLimitRemainingPercent(
-                          latestRateLimitSession?.primaryRateLimit?.usedPercent,
-                        )}
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
-                <Card className="border-border/80 bg-secondary/60">
-                  <CardContent className="flex items-center gap-3 p-4">
-                    <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
-                      <Clock3 className="size-4" />
-                    </div>
-                    <div>
-                      <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-                        Weekly plan limit{rateLimitSuffix}
-                      </p>
-                      <p className="font-mono text-xl font-semibold">
-                        {formatRateLimitRemainingPercent(
-                          latestRateLimitSession?.secondaryRateLimit?.usedPercent,
-                        )}
-                      </p>
-                    </div>
-                  </CardContent>
-                </Card>
+                {(!isAll || latestRateLimitSession?.primaryRateLimit) && (
+                  <Card className="border-border/80 bg-secondary/60">
+                    <CardContent className="flex items-center gap-3 p-4">
+                      <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
+                        <ShieldCheck className="size-4" />
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+                          5h plan limit{rateLimitSuffix}
+                        </p>
+                        <p className="font-mono text-xl font-semibold">
+                          {formatRateLimitRemainingPercent(
+                            latestRateLimitSession?.primaryRateLimit?.usedPercent,
+                          )}
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
+                {(!isAll || latestRateLimitSession?.secondaryRateLimit) && (
+                  <Card className="border-border/80 bg-secondary/60">
+                    <CardContent className="flex items-center gap-3 p-4">
+                      <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
+                        <Clock3 className="size-4" />
+                      </div>
+                      <div>
+                        <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
+                          Weekly plan limit{rateLimitSuffix}
+                        </p>
+                        <p className="font-mono text-xl font-semibold">
+                          {formatRateLimitRemainingPercent(
+                            latestRateLimitSession?.secondaryRateLimit?.usedPercent,
+                          )}
+                        </p>
+                      </div>
+                    </CardContent>
+                  </Card>
+                )}
                 <Button
                   variant="outline"
                   className="h-11 justify-between border-border/80 bg-background/55 font-mono sm:col-span-1"

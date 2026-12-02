@@ -134,15 +134,17 @@ export function mergeProviderOverviews(
   }>,
   limit: number,
 ): UsageOverview {
-  const sessions = overviews.flatMap((overview) => overview.sessions)
-    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
-    .slice(0, limit);
+  const combinedSessions = overviews.flatMap((overview) => overview.sessions)
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
+  const latestRateLimitSession = combinedSessions.find((s) => s.primaryRateLimit || s.secondaryRateLimit) ?? null;
+  const sessions = combinedSessions.slice(0, limit);
   const dailyUsage = aggregateDailyUsage(overviews.flatMap((overview) => overview.dailyUsage));
 
   return {
     provider: "all",
+    latestRateLimitSession,
     capabilities: {
-      rateLimits: sessions.some((session) => session.primaryRateLimit || session.secondaryRateLimit),
+      rateLimits: latestRateLimitSession !== null,
       reasoningTokens: true,
     },
     generatedAt: new Date().toISOString(),

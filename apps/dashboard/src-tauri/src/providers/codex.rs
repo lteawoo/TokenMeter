@@ -17,7 +17,7 @@ use super::{
 
 const SESSION_FILE_INDEX_FILE_NAME: &str = "codex-session-file-index.json";
 const SESSION_SUMMARY_CACHE_FILE_NAME: &str = "codex-session-summary-cache.json";
-const SESSION_SUMMARY_CACHE_VERSION: u32 = 5;
+const SESSION_SUMMARY_CACHE_VERSION: u32 = 6;
 const SESSION_FILE_INDEX_VERSION: u32 = 1;
 const PREFERRED_PLAN_LIMIT_ID: &str = "codex";
 const DEFAULT_DAILY_WINDOW_DAYS: i64 = 30;
@@ -318,7 +318,7 @@ fn rate_limit_from_value(value: &Value) -> Option<RateLimitSnapshot> {
         .map(|value| value.to_rfc3339_opts(SecondsFormat::Secs, true));
 
     Some(RateLimitSnapshot {
-        used_percent: value["used_percent"].as_f64().unwrap_or(0.0),
+        used_percent: value["used_percent"].as_f64()?,
         window_minutes: value["window_minutes"].as_u64(),
         resets_at,
     })
@@ -472,12 +472,20 @@ fn parse_session_file(path: &Path) -> Result<StoredSessionSummary, String> {
             let next_rate_limit_id = event["payload"]["rate_limits"]["limit_id"].as_str();
             if should_replace_rate_limits(selected_rate_limit_id.as_deref(), next_rate_limit_id) {
                 selected_rate_limit_id = next_rate_limit_id.map(str::to_string);
-                summary.primary_rate_limit =
-                    rate_limit_from_value(&event["payload"]["rate_limits"]["primary"])
-                        .or(summary.primary_rate_limit);
-                summary.secondary_rate_limit =
-                    rate_limit_from_value(&event["payload"]["rate_limits"]["secondary"])
-                        .or(summary.secondary_rate_limit);
+                let limits = &event["payload"]["rate_limits"];
+                if limits["primary"].is_object() || limits["secondary"].is_object() {
+                    summary.primary_rate_limit = None;
+                    summary.secondary_rate_limit = None;
+                    for (slot, legacy_minutes) in [("primary", 300), ("secondary", 10080)] {
+                        if let Some(snapshot) = rate_limit_from_value(&limits[slot]) {
+                            match snapshot.window_minutes.unwrap_or(legacy_minutes) {
+                                300 => summary.primary_rate_limit = Some(snapshot),
+                                10080 => summary.secondary_rate_limit = Some(snapshot),
+                                _ => {}
+                            }
+                        }
+                    }
+                }
             }
             summary.updated_at = event["timestamp"]
                 .as_str()
@@ -606,6 +614,7 @@ fn empty_overview(sessions_dir: &Path, generated_at: String) -> UsageOverview {
         capabilities: ProviderId::Codex.capabilities(),
         generated_at,
         sessions_dir: sessions_dir.display().to_string(),
+        latest_rate_limit_session: None,
         latest_session: None,
         sessions: Vec::new(),
         daily_usage: Vec::new(),
@@ -752,6 +761,7 @@ fn get_codex_overview_from_sessions_dir(
         capabilities: ProviderId::Codex.capabilities(),
         generated_at,
         sessions_dir: sessions_dir.display().to_string(),
+        latest_rate_limit_session: sessions.iter().find(|s| s.primary_rate_limit.is_some() || s.secondary_rate_limit.is_some()).cloned(),
         latest_session: sessions.first().cloned(),
         sessions,
         daily_usage: daily_usage_entries.into_values().collect(),
@@ -855,6 +865,7 @@ mod tests {
             capabilities: ProviderId::Codex.capabilities(),
             generated_at: "2026-03-23T00:00:00Z".into(),
             sessions_dir: "/tmp".into(),
+            latest_rate_limit_session: Some(session.clone()),
             latest_session: Some(session.clone()),
             sessions: vec![session],
             daily_usage: Vec::new(),
@@ -934,6 +945,7 @@ mod tests {
             capabilities: ProviderId::Codex.capabilities(),
             generated_at: "2026-03-23T00:00:00Z".into(),
             sessions_dir: "/tmp".into(),
+            latest_rate_limit_session: None,
             latest_session: None,
             sessions: Vec::new(),
             daily_usage: Vec::new(),
@@ -1118,6 +1130,20 @@ mod tests {
         assert_eq!(overview.sessions[0].status, "active");
 
         fs::remove_dir_all(temp_dir).expect("temp dir should be removed");
+    }
+
+    #[test]
+    fn weekly_only_primary_replaces_the_previous_two_windows() {
+        let dir = unique_temp_dir("weekly-primary");
+        let path = dir.join("session.jsonl");
+        fs::write(&path, concat!(
+            r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":50,"window_minutes":300},"secondary":{"used_percent":20,"window_minutes":10080}}}}"#, "\n",
+            r#"{"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":4,"window_minutes":10080},"secondary":null}}}"#,
+        )).unwrap();
+        let summary = parse_session_file(&path).unwrap();
+        assert!(summary.primary_rate_limit.is_none());
+        assert_eq!(summary.secondary_rate_limit.unwrap().used_percent, 4.0);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

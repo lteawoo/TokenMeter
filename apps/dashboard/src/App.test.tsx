@@ -725,8 +725,8 @@ describe("App workspace scope selection", () => {
     fireEvent.click(otherOption);
     expect(mix.getByText("1,000 tokens · 100.0%")).toBeVisible();
     expect(mix.getByText("0 tokens · 0.0%")).toBeVisible();
-    expectMetric(screen.getByText("5h plan limit"), "N/A");
-    expectMetric(screen.getByText("Weekly plan limit"), "N/A");
+    expect(screen.queryByText("5h plan limit")).toBeNull();
+    expect(screen.queryByText("Weekly plan limit")).toBeNull();
 
     fireEvent.click(sharedOption);
     const sessions = await openDashboardTab("Sessions");
@@ -763,8 +763,8 @@ describe("App workspace scope selection", () => {
     fireEvent.click(screen.getByRole("button", { name: /Workspace scope/ }));
     fireEvent.click(screen.getByRole("option", { name: /projects\/gemini-work/ }));
     expectMetric(screen.getByText("Today"), "1.0K");
-    expectMetric(screen.getByText("5h left"), "N/A");
-    expectMetric(screen.getByText("Week left"), "N/A");
+    expect(screen.queryByText("5h left")).toBeNull();
+    expect(screen.queryByText("Week left")).toBeNull();
     await waitFor(() => {
       expect(saveAppSettingsMock).toHaveBeenCalledWith({ ...desktopSettings, activeProvider: "all" });
     });
@@ -921,11 +921,15 @@ describe("App workspace scope selection", () => {
     expect(metric.getByRole("radio", { name: "Both", checked: true })).toBeEnabled();
 
     fireEvent.click(source.getByRole("radio", { name: label }));
-    expect(metric.getByRole("radio", { name: "Today", checked: true })).toBeEnabled();
-    for (const name of ["5H", "Weekly", "Both"]) {
-      expect(metric.getByRole("radio", { name })).toBeDisabled();
+    if (trayProvider === "all") {
+      expect(metric.getByRole("radio", { name: "Both", checked: true })).toBeEnabled();
+      fireEvent.click(metric.getByRole("radio", { name: "Weekly" }));
+    } else {
+      expect(metric.getByRole("radio", { name: "Today", checked: true })).toBeEnabled();
+      for (const name of ["5H", "Weekly", "Both"]) {
+        expect(metric.getByRole("radio", { name })).toBeDisabled();
+      }
     }
-    expect(metric.getByText(/Rate-limit metrics apply to Codex/)).toBeVisible();
     fireEvent.click(presentation.getByRole("radio", { name: presentationLabel }));
     fireEvent.click(settings.getByRole("button", { name: "Save settings" }));
 
@@ -934,7 +938,7 @@ describe("App workspace scope selection", () => {
         ...desktopSettings,
         activeProvider: "codex",
         trayProvider,
-        trayMetricMode: "today",
+        trayMetricMode: trayProvider === "all" ? "weekly" : "today",
         trayPresentationMode,
       });
     });

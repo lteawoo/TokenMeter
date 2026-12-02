@@ -36,15 +36,17 @@ function App() {
 
   const todayKey = getDateKeyFromIso(runtime.overview?.generatedAt);
   const dailyUsageRecords = runtime.overview?.dailyUsage ?? EMPTY_DAILY_USAGE;
+  const overviewRateLimitSession = runtime.overview?.latestRateLimitSession;
   const metrics = useMemo(
     () => buildScopedUsageMetrics({
       sessions,
+      overviewRateLimitSession,
       dailyUsageRecords,
       workspaceSummaries,
       selectedWorkspace: activeWorkspace,
       todayKey,
     }),
-    [sessions, dailyUsageRecords, workspaceSummaries, activeWorkspace, todayKey],
+    [overviewRateLimitSession, sessions, dailyUsageRecords, workspaceSummaries, activeWorkspace, todayKey],
   );
   const { filteredDailyUsageRecords } = metrics;
   const providerScope = runtime.overview?.provider;

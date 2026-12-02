@@ -95,12 +95,12 @@ function toRateLimitSnapshot(value?: {
   window_minutes?: number;
   resets_at?: number;
 }): RateLimitSnapshot | null {
-  if (!value) {
+  if (typeof value?.used_percent !== "number") {
     return null;
   }
 
   return {
-    usedPercent: value.used_percent ?? 0,
+    usedPercent: value.used_percent,
     windowMinutes: value.window_minutes ?? null,
     resetsAt: value.resets_at
       ? new Date(value.resets_at * 1000).toISOString()
@@ -259,11 +259,18 @@ async function parseCodexSessionFile(
       const nextRateLimitId = event.payload.rate_limits?.limit_id ?? null;
       if (shouldReplaceRateLimits(selectedRateLimitId, nextRateLimitId)) {
         selectedRateLimitId = nextRateLimitId;
-        summary.primaryRateLimit =
-          toRateLimitSnapshot(event.payload.rate_limits?.primary) ?? summary.primaryRateLimit;
-        summary.secondaryRateLimit =
-          toRateLimitSnapshot(event.payload.rate_limits?.secondary) ??
-          summary.secondaryRateLimit;
+        const limits = event.payload.rate_limits;
+        if (limits?.primary || limits?.secondary) {
+          summary.primaryRateLimit = null;
+          summary.secondaryRateLimit = null;
+          for (const [slot, legacyMinutes] of [["primary", 300], ["secondary", 10080]] as const) {
+            const snapshot = toRateLimitSnapshot(limits[slot]);
+            if (!snapshot) continue;
+            const minutes = snapshot.windowMinutes ?? legacyMinutes;
+            if (minutes === 300) summary.primaryRateLimit = snapshot;
+            if (minutes === 10080) summary.secondaryRateLimit = snapshot;
+          }
+        }
       }
       summary.updatedAt = event.timestamp ?? summary.updatedAt;
     }

@@ -122,7 +122,7 @@ export function SettingsSheet({
     return null;
   }
 
-  const usesTodayOnly = settings.trayProvider !== "codex";
+  const usesTodayOnly = settings.trayProvider === "antigravity";
   const trayMetricMode = usesTodayOnly ? "today" : settings.trayMetricMode;
 
   return (
@@ -232,7 +232,6 @@ export function SettingsSheet({
                 onChange({
                   ...settings,
                   trayProvider,
-                  trayMetricMode: trayProvider === "codex" ? trayMetricMode : "today",
                 })
               }
               options={TRAY_SOURCE_OPTIONS}
@@ -247,7 +246,7 @@ export function SettingsSheet({
             />
 
             <OptionGroup
-              description={usesTodayOnly ? "Rate-limit metrics apply to Codex. All and Antigravity show Today’s token total." : undefined}
+              description={usesTodayOnly ? "Antigravity reports token usage only." : undefined}
               legend="Tray metric"
               onChange={(trayMetricMode) =>
                 onChange({

@@ -373,6 +373,7 @@ fn overview_from_root(
         capabilities: ProviderId::Antigravity.capabilities(),
         generated_at: now.to_rfc3339_opts(SecondsFormat::Secs, true),
         sessions_dir: brain_dir.display().to_string(),
+        latest_rate_limit_session: None,
         latest_session: sessions.first().cloned(),
         sessions,
         daily_usage: daily_usage.into_values().collect(),
