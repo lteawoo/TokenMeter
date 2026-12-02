@@ -92,6 +92,8 @@ pub struct DailyUsageSummary {
     cwd: Option<String>,
     file_path: Option<String>,
     session_count: u64,
+    #[serde(default)]
+    model_tokens: BTreeMap<String, u64>,
     usage: UsageTotals,
 }
 
@@ -327,6 +329,9 @@ fn add_daily_usage_record(
     );
 
     if let Some(existing) = entries.get_mut(&key) {
+        for (model, tokens) in &record.model_tokens {
+            *existing.model_tokens.entry(model.clone()).or_default() += tokens;
+        }
         existing.session_count += record.session_count;
         add_usage_value(&mut existing.usage, &record.usage);
         return;
@@ -380,6 +385,7 @@ mod tests {
                 cwd: Some("/tmp/workspace".into()),
                 file_path: None,
                 session_count: 1,
+                model_tokens: BTreeMap::new(),
                 usage,
             }],
             totals: UsageTotals::default(),

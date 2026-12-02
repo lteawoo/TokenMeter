@@ -81,6 +81,7 @@ vi.mock("recharts", () => ({
   BarChart: ({ data }: { data: unknown }) => (
     <div data-chart={JSON.stringify(data)} data-testid="bar-chart" />
   ),
+  ReferenceLine: () => null,
   Area: () => null,
   Bar: () => null,
   CartesianGrid: () => null,
@@ -303,11 +304,11 @@ function mockProviderOverviews() {
 
 function setDocumentVisibilityState(nextState: DocumentVisibilityState) {
   documentVisibilityState = nextState;
-  document.dispatchEvent(new Event("visibilitychange"));
+  act(() => { document.dispatchEvent(new Event("visibilitychange")); });
 }
 
 function emitDesktopWindowVisibility(visible: boolean) {
-  desktopWindowVisibilityListener?.(visible);
+  act(() => { desktopWindowVisibilityListener?.(visible); });
 }
 
 const desktopSettings: AppSettings = {
@@ -377,14 +378,9 @@ describe("App workspace scope selection", () => {
 
     const scope = await screen.findByRole("button", { name: /Workspace scope/ });
     fireEvent.click(scope);
-    fireEvent.click(screen.getByRole("option", { name: /projects\/memeplate/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText("Sessions: 2")).toBeInTheDocument();
-    });
+    fireEvent.click(await screen.findByRole("option", { name: /projects\/memeplate/i }));
 
     expect(scope).toHaveAccessibleName(/projects\/memeplate/);
-    expect(screen.getByText("Scope: projects/memeplate")).toBeInTheDocument();
     expect(screen.getAllByText("3,500").length).toBeGreaterThan(0);
 
     const areaChart = screen.getByTestId("area-chart");
@@ -422,6 +418,24 @@ describe("App workspace scope selection", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows the models for the selected day and restores the period ranking", async () => {
+    getProviderOverviewMock.mockResolvedValue({
+      ...overview,
+      dailyUsage: [
+        { ...createDailyUsage({ date: "2026-03-21", cwd: "/work", usage: createUsageTotals(90) }), modelTokens: { alpha: 90 } },
+        { ...createDailyUsage({ date: "2026-03-22", cwd: "/work", usage: createUsageTotals(10) }), modelTokens: { beta: 10 } },
+      ],
+    });
+    render(<App />);
+    const date = await screen.findByRole("combobox", { name: "Model ranking date" });
+    await screen.findByText(/alpha/);
+    fireEvent.change(date, { target: { value: "2026-03-22" } });
+    expect(screen.queryByText(/alpha/)).toBeNull();
+    expect(screen.getByText(/beta/)).toBeVisible();
+    fireEvent.change(date, { target: { value: "" } });
+    expect(screen.getByText(/alpha/)).toBeVisible();
+  });
+
   it("describes the session ledger in the Sessions tab", async () => {
     render(<App />);
 
@@ -432,11 +446,7 @@ describe("App workspace scope selection", () => {
     const sessionsPanel = within(await screen.findByRole("tabpanel", { name: "Sessions" }));
     expect(sessionsPanel.getByText("Session ledger")).toBeInTheDocument();
     expect(sessionsPanel.queryByText(/shadcn Table/)).not.toBeInTheDocument();
-    expect(
-      sessionsPanel.getByText(
-        "Recent Codex sessions with model, status, token usage, and rate-limit load.",
-      ),
-    ).toBeInTheDocument();
+    expect(sessionsPanel.getByRole("columnheader", { name: "Session total" })).toBeVisible();
   });
 
   it("updates usage metrics, workspace ranks, and chart data for each period", async () => {
@@ -463,7 +473,7 @@ describe("App workspace scope selection", () => {
     );
     getProviderOverviewMock.mockResolvedValue({ ...overview, dailyUsage });
     render(<App />);
-    await screen.findByText("Scope: All workspaces");
+    await screen.findByRole("button", { name: /Workspace scope/ });
     const usagePanel = await openDashboardTab("Usage");
 
     const periods = [
@@ -567,12 +577,10 @@ describe("App workspace scope selection", () => {
     });
     render(<App />);
 
-    expectMetric(await screen.findByText("Today tokens"), "0");
-    expectMetric(screen.getByText("7-day total"), "0");
+    expectMetric(await screen.findByText("Total tokens"), "0");
     expectMetric(screen.getByText("Daily average"), "0");
     expectMetric(screen.getByText("Peak day"), "0");
-    expectMetric(screen.getByText("Latest model"), "-");
-    expectMetric(screen.getByText("Latest workspace"), "-");
+    expect(screen.getByText("No usage in this period.")).toBeVisible();
     expect(screen.getByText("No recent session detected yet.")).toBeVisible();
 
     const overviewChart = JSON.parse(screen.getByTestId("area-chart").dataset.chart!);
@@ -610,7 +618,7 @@ describe("App workspace scope selection", () => {
     });
     expect(listbox).toBeInTheDocument();
 
-    const skillsOption = screen.getByRole("option", {
+    const skillsOption = await screen.findByRole("option", {
       name: /projects\/my-skills/i,
     });
     fireEvent.keyDown(skillsOption, { key: "Enter" });
@@ -659,7 +667,7 @@ describe("App workspace scope selection", () => {
     fireEvent.click(switcher.getByRole("button", { name: "Antigravity", pressed: false }));
 
     expect(switcher.getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
-    expect(screen.getByText("Provider: Antigravity")).toBeVisible();
+    expect(within(screen.getByRole("group", { name: "Provider" })).getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
     expect(screen.queryByText("5h plan limit")).not.toBeInTheDocument();
     expect(screen.queryByText("Weekly plan limit")).not.toBeInTheDocument();
     expect(screen.queryByText("100%", { exact: true })).not.toBeInTheDocument();
@@ -688,7 +696,7 @@ describe("App workspace scope selection", () => {
     fireEvent.click(switcher.getByRole("button", { name: "Antigravity" }));
 
     expect(switcher.getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
-    expect(screen.getByText("Antigravity", { selector: "div" })).toBeVisible();
+    expect(screen.getAllByText("Antigravity")).toHaveLength(1);
     expect(await screen.findByText("gemini-3.1-pro")).toBeVisible();
     expectMetric(screen.getByText("Today"), "329");
     expect(screen.queryByText("5h left")).not.toBeInTheDocument();
@@ -715,16 +723,16 @@ describe("App workspace scope selection", () => {
 
     expect(await screen.findByText("5h plan limit (Codex)")).toBeVisible();
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("all");
-    expect(screen.getByText("Provider: All")).toBeVisible();
+    expect(within(screen.getByRole("group", { name: "Provider" })).getByRole("button", { name: "All", pressed: true })).toBeVisible();
     expectMetric(screen.getByText("5h plan limit (Codex)"), "90%");
     expectMetric(screen.getByText("Weekly plan limit (Codex)"), "80%");
-    const latestHeader = screen.getByText("Latest session").parentElement!.parentElement!;
-    expect(within(latestHeader).getByText("Antigravity")).toBeVisible();
-    expect(within(latestHeader.parentElement!).getByText("gemini-3.1-pro")).toBeVisible();
+    const recent = within(screen.getByRole("region", { name: "Recent sessions" }));
+    expect(recent.getAllByText("Antigravity").length).toBeGreaterThan(0);
+    expect(recent.getAllByText(/gemini-3.1-pro/)[0]).toBeVisible();
 
     const scope = screen.getByRole("button", { name: /Workspace scope/ });
     fireEvent.click(scope);
-    const sharedOption = screen.getByRole("option", { name: /projects\/memeplate/ });
+    const sharedOption = await screen.findByRole("option", { name: /projects\/memeplate/ });
     expect(within(sharedOption).getByText(/^2 sessions/)).toBeVisible();
     fireEvent.click(sharedOption);
     expect(screen.getByTestId("area-chart").dataset.chart).toContain('"dailyTokens":4000');
@@ -740,7 +748,7 @@ describe("App workspace scope selection", () => {
     expect(mix.getAllByText("3,000 tokens · 50.0%")).toHaveLength(2);
 
     fireEvent.click(scope);
-    const otherOption = screen.getByRole("option", { name: /projects\/gemini-work/ });
+    const otherOption = await screen.findByRole("option", { name: /projects\/gemini-work/ });
     fireEvent.click(otherOption);
     expect(mix.getByText("1,000 tokens · 100.0%")).toBeVisible();
     expect(mix.getByText("0 tokens · 0.0%")).toBeVisible();
@@ -748,7 +756,7 @@ describe("App workspace scope selection", () => {
     expect(screen.queryByText("Weekly plan limit")).toBeNull();
 
     fireEvent.click(scope);
-    fireEvent.click(screen.getByRole("option", { name: /projects\/memeplate/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /projects\/memeplate/ }));
     const sessions = await openDashboardTab("Sessions");
     const antigravityRow = within(sessions.getByRole("row", { name: /gemini-3\.1-pro/ }));
     const codexRow = within(sessions.getByRole("row", { name: /gpt-5\.4/ }));
@@ -775,13 +783,13 @@ describe("App workspace scope selection", () => {
     expectMetric(screen.getByText("Week left"), "80%");
 
     fireEvent.click(screen.getByRole("button", { name: /Workspace scope/ }));
-    const sharedOption = screen.getByRole("option", { name: /projects\/memeplate.*2 sessions/ });
+    const sharedOption = await screen.findByRole("option", { name: /projects\/memeplate.*2 sessions/ });
     fireEvent.click(sharedOption);
     expectMetric(screen.getByText("Today"), "4.0K");
     expectMetric(screen.getByText("5h left"), "90%");
 
     fireEvent.click(screen.getByRole("button", { name: /Workspace scope/ }));
-    fireEvent.click(screen.getByRole("option", { name: /projects\/gemini-work/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /projects\/gemini-work/ }));
     expectMetric(screen.getByText("Today"), "1.0K");
     expect(screen.queryByText("5h left")).toBeNull();
     expect(screen.queryByText("Week left")).toBeNull();
@@ -812,7 +820,7 @@ describe("App workspace scope selection", () => {
 
     expect(sessions.getByRole("row", { name: /gemini-3\.1-pro/ })).toBeVisible();
     expect(sessions.queryByRole("row", { name: /gpt-5\.4/ })).not.toBeInTheDocument();
-    expect(screen.getByText("Provider: Antigravity")).toBeVisible();
+    expect(within(screen.getByRole("group", { name: "Provider" })).getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
     expect(saveAppSettingsMock).not.toHaveBeenCalled();
   });
 
@@ -842,7 +850,7 @@ describe("App workspace scope selection", () => {
 
     expect(saveAppSettingsMock).toHaveBeenCalledTimes(2);
     expect(saveAppSettingsMock).toHaveBeenLastCalledWith(desktopSettings);
-    expect(screen.getByText("Provider: Codex")).toBeVisible();
+    expect(within(screen.getByRole("group", { name: "Provider" })).getByRole("button", { name: "Codex", pressed: true })).toBeVisible();
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("codex");
   });
 
@@ -852,7 +860,7 @@ describe("App workspace scope selection", () => {
     mockProviderOverviews();
     render(<App />);
 
-    await screen.findByText("Provider: Antigravity");
+    await within(screen.getByRole("group", { name: "Provider" })).findByRole("button", { name: "Antigravity", pressed: true });
     expect(getProviderOverviewMock).toHaveBeenCalledExactlyOnceWith("antigravity");
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const settings = within(screen.getByRole("dialog", { name: "Settings" }));
@@ -1127,10 +1135,11 @@ describe("App workspace scope selection", () => {
         expect(clearIntervalSpy).toHaveBeenCalledWith(intervalHandle);
       });
 
+      setIntervalSpy.mockClear();
       emitDesktopWindowVisibility(true);
 
       await waitFor(() => {
-        expect(setIntervalSpy).toHaveBeenLastCalledWith(expect.any(Function), 60_000);
+        expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 60_000);
       });
     } finally {
       setIntervalSpy.mockRestore();

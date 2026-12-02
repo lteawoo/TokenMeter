@@ -39,13 +39,17 @@ export function addDailyUsage(
     date: string;
     cwd: string | null;
     filePath: string;
+    model: string | null;
     usage: UsageTotals;
   },
 ) {
   const key = dailyUsageKey(options);
   const existing = dailyUsageByKey.get(key);
 
+  const model = options.model || "Unknown";
   if (existing) {
+    const tokens = existing.modelTokens ??= Object.create(null);
+    tokens[model] = (tokens[model] ?? 0) + options.usage.totalTokens;
     existing.usage = addUsage(existing.usage, options.usage);
     return;
   }
@@ -55,6 +59,7 @@ export function addDailyUsage(
     date: options.date,
     cwd: options.cwd,
     filePath: options.cwd ? null : options.filePath,
+    modelTokens: Object.assign(Object.create(null), { [model]: options.usage.totalTokens }),
     sessionCount: 1,
     usage: { ...options.usage },
   });
@@ -83,6 +88,10 @@ export function aggregateDailyUsage(records: DailyUsageSummary[]): DailyUsageSum
     const existing = dailyUsageByKey.get(key);
 
     if (existing) {
+      const tokens = existing.modelTokens ??= Object.create(null);
+      for (const [model, value] of Object.entries(record.modelTokens ?? {})) {
+        tokens[model] = (tokens[model] ?? 0) + value;
+      }
       existing.sessionCount += record.sessionCount;
       existing.usage = addUsage(existing.usage, record.usage);
       return;
@@ -90,6 +99,7 @@ export function aggregateDailyUsage(records: DailyUsageSummary[]): DailyUsageSum
 
     dailyUsageByKey.set(key, {
       ...record,
+      modelTokens: Object.assign(Object.create(null), record.modelTokens),
       usage: { ...record.usage },
     });
   });

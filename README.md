@@ -16,14 +16,14 @@ It reads local session logs into a compact menu bar view and a desktop dashboard
 
 - Track Codex, Antigravity, or both together in the **All** view
 - Filter by workspace to combine usage across providers working in the same directory
-- Compare token trends, provider share, and recent sessions in the dashboard
+- Compare daily tokens by tool and select a date to see its model ranking. The Overview also shows the three most recent sessions.
 - Configure the menu bar independently by source (`All`, `Codex`, or `Antigravity`), metric (`5H`, `Weekly`, `Both`, or `Today`), and style (`Icon + text` with per-source monochrome template icons, or `Text only`)
 - Keep all data access and UI local to your machine
 
 ## What It Feels Like
 
 TokenMeter is a lightweight developer utility rather than a hosted analytics service.
-Use the menu bar popover for quick check-ins and the dashboard window for daily trends, provider mix, and session-level detail.
+Click the menu bar item for a quick usage check. Right-click and choose **Open Dashboard** for daily trends, model rankings, and session details.
 
 ## Requirements
 
@@ -61,7 +61,7 @@ open https://github.com/lteawoo/TokenMeter/releases/latest
 
 Current release artifact:
 
-- `TokenMeter_0.3.0_aarch64.dmg`
+- `TokenMeter_0.4.0_aarch64.dmg`
 - Apple Silicon macOS build
 
 ### Build From Source

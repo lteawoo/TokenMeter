@@ -217,6 +217,7 @@ async function parseCodexSessionFile(
   const fallbackDate = fileStat.mtime;
   const dailyUsageByKey = new Map<string, DailyUsageSummary>();
   let selectedRateLimitId: string | null = null;
+  let turnModel: string | null = null;
   let previousTotalUsage: UsageTotals | null = null;
   const input = createReadStream(filePath, { encoding: "utf8" });
   const lines = readline.createInterface({ input, crlfDelay: Infinity });
@@ -236,7 +237,8 @@ async function parseCodexSessionFile(
 
     if (event.type === "turn_context") {
       summary.cwd = event.payload?.cwd ?? summary.cwd;
-      summary.model = event.payload?.model ?? summary.model;
+      turnModel = event.payload?.model ?? null;
+      summary.model = turnModel ?? summary.model;
       summary.effort = event.payload?.effort ?? summary.effort;
       summary.id = event.payload?.turn_id ?? summary.id;
     }
@@ -247,6 +249,7 @@ async function parseCodexSessionFile(
       if (totalUsage) {
         addDailyUsage(dailyUsageByKey, {
           provider: "codex",
+          model: turnModel,
           date: localDateKeyFromTimestamp(event.timestamp, fallbackDate),
           cwd: summary.cwd,
           filePath,

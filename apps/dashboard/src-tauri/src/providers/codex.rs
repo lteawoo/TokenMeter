@@ -17,7 +17,7 @@ use super::{
 
 const SESSION_FILE_INDEX_FILE_NAME: &str = "codex-session-file-index.json";
 const SESSION_SUMMARY_CACHE_FILE_NAME: &str = "codex-session-summary-cache.json";
-const SESSION_SUMMARY_CACHE_VERSION: u32 = 6;
+const SESSION_SUMMARY_CACHE_VERSION: u32 = 7;
 const SESSION_FILE_INDEX_VERSION: u32 = 1;
 const PREFERRED_PLAN_LIMIT_ID: &str = "codex";
 const DEFAULT_DAILY_WINDOW_DAYS: i64 = 30;
@@ -368,11 +368,17 @@ fn add_session_daily_usage(
     date: String,
     cwd: Option<String>,
     file_path: &str,
+    model: Option<&str>,
     usage: UsageTotals,
 ) {
     let key = daily_usage_key(&date, cwd.as_deref(), Some(file_path), ProviderId::Codex);
 
+    let model = model
+        .filter(|value| !value.is_empty())
+        .unwrap_or("Unknown")
+        .to_owned();
     if let Some(existing) = entries.get_mut(&key) {
+        *existing.model_tokens.entry(model).or_default() += usage.total_tokens;
         add_usage_value(&mut existing.usage, &usage);
         return;
     }
@@ -385,6 +391,7 @@ fn add_session_daily_usage(
             cwd: cwd.clone(),
             file_path: cwd.is_none().then(|| file_path.to_string()),
             session_count: 1,
+            model_tokens: BTreeMap::from([(model, usage.total_tokens)]),
             usage,
         },
     );
@@ -413,6 +420,7 @@ fn enrich_session_summary(summary: StoredSessionSummary, now: DateTime<Utc>) -> 
 fn parse_session_file(path: &Path) -> Result<StoredSessionSummary, String> {
     let mut summary = StoredSessionSummary::empty(path);
     let mut selected_rate_limit_id: Option<String> = None;
+    let mut turn_model: Option<String> = None;
     let mut previous_total_usage: Option<UsageTotals> = None;
     let mut daily_usage_entries: BTreeMap<DailyUsageKey, DailyUsageSummary> = BTreeMap::new();
     let metadata = fs::metadata(path).map_err(|err| err.to_string())?;
@@ -436,10 +444,8 @@ fn parse_session_file(path: &Path) -> Result<StoredSessionSummary, String> {
         if event["type"].as_str() == Some("turn_context") {
             let payload = &event["payload"];
             summary.cwd = payload["cwd"].as_str().map(str::to_string).or(summary.cwd);
-            summary.model = payload["model"]
-                .as_str()
-                .map(str::to_string)
-                .or(summary.model);
+            turn_model = payload["model"].as_str().map(str::to_owned);
+            summary.model = turn_model.clone().or(summary.model);
             summary.effort = payload["effort"]
                 .as_str()
                 .map(str::to_string)
@@ -463,6 +469,7 @@ fn parse_session_file(path: &Path) -> Result<StoredSessionSummary, String> {
                     date,
                     summary.cwd.clone(),
                     &file_path,
+                    turn_model.as_deref(),
                     delta,
                 );
                 previous_total_usage = Some(total_usage.clone());
@@ -1189,6 +1196,7 @@ mod tests {
             concat!(
                 "{\"type\":\"turn_context\",\"payload\":{\"turn_id\":\"session-1\",\"cwd\":\"/tmp/project\",\"model\":\"gpt-5.4\"}}\n",
                 "{\"timestamp\":\"2026-05-01T12:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":100,\"output_tokens\":10,\"total_tokens\":110}}}}\n",
+                "{\"type\":\"turn_context\",\"payload\":{\"model\":\"second-model\"}}\n",
                 "{\"timestamp\":\"2026-05-01T12:01:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":150,\"output_tokens\":20,\"total_tokens\":170}}}}\n",
                 "{\"timestamp\":\"2026-05-02T12:00:00.000Z\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":{\"total_token_usage\":{\"input_tokens\":120,\"output_tokens\":30,\"total_tokens\":150}}}}\n",
             ),
@@ -1204,6 +1212,8 @@ mod tests {
         assert_eq!(summary.daily_usage[0].usage.input_tokens, 150);
         assert_eq!(summary.daily_usage[0].usage.output_tokens, 20);
         assert_eq!(summary.daily_usage[0].usage.total_tokens, 170);
+        assert_eq!(summary.daily_usage[0].model_tokens["gpt-5.4"], 110);
+        assert_eq!(summary.daily_usage[0].model_tokens["second-model"], 60);
         assert_eq!(summary.daily_usage[1].date, "2026-05-02");
         assert_eq!(summary.daily_usage[1].usage.input_tokens, 0);
         assert_eq!(summary.daily_usage[1].usage.output_tokens, 10);
