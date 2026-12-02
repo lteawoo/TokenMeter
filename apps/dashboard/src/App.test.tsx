@@ -629,7 +629,24 @@ describe("App workspace scope selection", () => {
     expect(screen.getByText("90")).toBeInTheDocument();
   });
 
-  it("switches the dashboard to Antigravity and shows unavailable plan limits", async () => {
+  it("shows only weekly limits for a weekly-only Codex session with zero usage", async () => {
+    const session = {
+      ...overview.sessions[0],
+      primaryRateLimit: null,
+      secondaryRateLimit: { usedPercent: 0, windowMinutes: 10080, resetsAt: null },
+    };
+    getProviderOverviewMock.mockResolvedValue({ ...overview, sessions: [session], latestSession: session });
+    render(<App />);
+
+    expectMetric(await screen.findByText("Weekly plan limit"), "100%");
+    expect(screen.queryByText("5h plan limit")).not.toBeInTheDocument();
+    const sessions = await openDashboardTab("Sessions");
+    expect(sessions.getByRole("columnheader", { name: "Weekly usage" })).toBeVisible();
+    expect(sessions.queryByRole("columnheader", { name: "5h usage" })).not.toBeInTheDocument();
+    expect(sessions.getByRole("cell", { name: "0%" })).toBeVisible();
+  });
+
+  it("switches the dashboard to Antigravity and hides unavailable plan limits", async () => {
     getRuntimeKindMock.mockReturnValue("desktop");
     mockProviderOverviews();
     render(<App />);
@@ -644,14 +661,14 @@ describe("App workspace scope selection", () => {
 
     expect(switcher.getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
     expect(screen.getByText("Provider: Antigravity")).toBeVisible();
-    expectMetric(screen.getByText("5h plan limit"), "N/A");
-    expectMetric(screen.getByText("Weekly plan limit"), "N/A");
+    expect(screen.queryByText("5h plan limit")).not.toBeInTheDocument();
+    expect(screen.queryByText("Weekly plan limit")).not.toBeInTheDocument();
     expect(screen.queryByText("100%", { exact: true })).not.toBeInTheDocument();
 
     const sessions = await openDashboardTab("Sessions");
     const row = await sessions.findByRole("row", { name: /gemini-3\.1-pro/ });
     expect(within(row).getByRole("cell", { name: "329" })).toBeVisible();
-    expect(within(row).getByRole("cell", { name: "N/A" })).toBeVisible();
+    expect(sessions.queryByRole("columnheader", { name: /5h usage|weekly usage/i })).not.toBeInTheDocument();
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("antigravity");
     await waitFor(() => {
       expect(saveAppSettingsMock).toHaveBeenCalledWith({
@@ -675,8 +692,8 @@ describe("App workspace scope selection", () => {
     expect(screen.getByText("Antigravity", { selector: "div" })).toBeVisible();
     expect(await screen.findByText("gemini-3.1-pro")).toBeVisible();
     expectMetric(screen.getByText("Today"), "329");
-    expectMetric(screen.getByText("5h left"), "N/A");
-    expectMetric(screen.getByText("Week left"), "N/A");
+    expect(screen.queryByText("5h left")).not.toBeInTheDocument();
+    expect(screen.queryByText("Week left")).not.toBeInTheDocument();
     expect(screen.queryByText("100%", { exact: true })).not.toBeInTheDocument();
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("antigravity");
     await waitFor(() => {
@@ -733,7 +750,7 @@ describe("App workspace scope selection", () => {
     const antigravityRow = within(sessions.getByRole("row", { name: /gemini-3\.1-pro/ }));
     const codexRow = within(sessions.getByRole("row", { name: /gpt-5\.4/ }));
     expect(antigravityRow.getByText("Antigravity")).toBeVisible();
-    expect(antigravityRow.getByRole("cell", { name: "N/A" })).toBeVisible();
+    expect(antigravityRow.queryByText("N/A")).not.toBeInTheDocument();
     expect(codexRow.getByText("Codex")).toBeVisible();
     expect(codexRow.getByRole("cell", { name: "10%" })).toBeVisible();
   });

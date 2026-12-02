@@ -181,16 +181,16 @@ export function CompactPanelView({
           </div>
 
           <div className="grid grid-cols-2 gap-2">
-            {(activeProvider !== "all" || latestRateLimitSession?.primaryRateLimit) && (
+            {latestRateLimitSession?.primaryRateLimit && (
               <CompactStatTile
                 label="5h left"
-                value={formatRateLimitRemainingPercent(latestRateLimitSession?.primaryRateLimit?.usedPercent)}
+                value={formatRateLimitRemainingPercent(latestRateLimitSession.primaryRateLimit.usedPercent)}
               />
             )}
-            {(activeProvider !== "all" || latestRateLimitSession?.secondaryRateLimit) && (
+            {latestRateLimitSession?.secondaryRateLimit && (
               <CompactStatTile
                 label="Week left"
-                value={formatRateLimitRemainingPercent(latestRateLimitSession?.secondaryRateLimit?.usedPercent)}
+                value={formatRateLimitRemainingPercent(latestRateLimitSession.secondaryRateLimit.usedPercent)}
               />
             )}
             <CompactStatTile

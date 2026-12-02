@@ -227,9 +227,11 @@ export function DashboardView({
   const providerLabel = getProviderLabel(activeProvider);
   const supportsRateLimits = overview?.capabilities.rateLimits ?? activeProvider === "codex";
   const isAll = overview?.provider === "all";
-  const rateLimitSuffix = isAll && (latestRateLimitSession?.primaryRateLimit || latestRateLimitSession?.secondaryRateLimit)
-    ? " (Codex)"
-    : "";
+  const rateLimitSuffix = isAll ? " (Codex)" : "";
+  const sessionLimitColumns = ([
+    { key: "primaryRateLimit", label: "5h usage" },
+    { key: "secondaryRateLimit", label: "Weekly usage" },
+  ] as const).filter(({ key }) => filteredSessions.some((session) => session[key]));
 
   return (
     <TooltipProvider delayDuration={120}>
@@ -309,7 +311,7 @@ export function DashboardView({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2 lg:w-[22rem]">
-                {(!isAll || latestRateLimitSession?.primaryRateLimit) && (
+                {latestRateLimitSession?.primaryRateLimit && (
                   <Card className="border-border/80 bg-secondary/60">
                     <CardContent className="flex items-center gap-3 p-4">
                       <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
@@ -321,14 +323,14 @@ export function DashboardView({
                         </p>
                         <p className="font-mono text-xl font-semibold">
                           {formatRateLimitRemainingPercent(
-                            latestRateLimitSession?.primaryRateLimit?.usedPercent,
+                            latestRateLimitSession.primaryRateLimit.usedPercent,
                           )}
                         </p>
                       </div>
                     </CardContent>
                   </Card>
                 )}
-                {(!isAll || latestRateLimitSession?.secondaryRateLimit) && (
+                {latestRateLimitSession?.secondaryRateLimit && (
                   <Card className="border-border/80 bg-secondary/60">
                     <CardContent className="flex items-center gap-3 p-4">
                       <div className="rounded-full border border-border/80 bg-background/60 p-2 text-accent">
@@ -340,7 +342,7 @@ export function DashboardView({
                         </p>
                         <p className="font-mono text-xl font-semibold">
                           {formatRateLimitRemainingPercent(
-                            latestRateLimitSession?.secondaryRateLimit?.usedPercent,
+                            latestRateLimitSession.secondaryRateLimit.usedPercent,
                           )}
                         </p>
                       </div>
@@ -980,7 +982,9 @@ export function DashboardView({
                         <TableHead>Status</TableHead>
                         <TableHead className="text-right">Last turn</TableHead>
                         <TableHead className="text-right">Session total</TableHead>
-                        <TableHead className="text-right">Primary usage</TableHead>
+                        {sessionLimitColumns.map(({ key, label }) => (
+                          <TableHead key={key} className="text-right">{label}</TableHead>
+                        ))}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
@@ -1027,16 +1031,18 @@ export function DashboardView({
                             <TableCell className="text-right font-mono">
                               {formatNumber(session.totalUsage?.totalTokens)}
                             </TableCell>
-                            <TableCell className="text-right font-mono">
-                              {session.primaryRateLimit ? formatPercent(session.primaryRateLimit.usedPercent) : "N/A"}
-                            </TableCell>
+                            {sessionLimitColumns.map(({ key }) => (
+                              <TableCell key={key} className="text-right font-mono">
+                                {session[key] && formatPercent(session[key].usedPercent)}
+                              </TableCell>
+                            ))}
                           </TableRow>
                         ))
                       ) : (
                         <TableRow>
                           <TableCell
                             className="h-24 text-center text-muted-foreground"
-                            colSpan={6}
+                            colSpan={5 + sessionLimitColumns.length}
                           >
                             No sessions found for the selected workspace.
                           </TableCell>
