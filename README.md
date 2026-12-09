@@ -32,14 +32,42 @@ Click the menu bar item for a quick usage check. Right-click and choose **Open D
 
 ## Installation
 
-TokenMeter should be installed as a desktop app.
+TokenMeter should be installed as a desktop app. Current release builds are ad-hoc signed for Apple Silicon macOS and are not notarized by Apple.
+
+### Install Script (Recommended for Ad-Hoc Builds)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lteawoo/TokenMeter/master/install.sh | sh
+```
+
+The script fetches the latest Apple Silicon DMG from GitHub Releases, checks its SHA-256 digest and bundle signature (`com.lteawoo.tokenmeter`), and installs `TokenMeter.app` into `/Applications`. Because `curl` does not attach `com.apple.quarantine`, the app launches without a Gatekeeper prompt.
+
+To pin a release or change the destination directory, set `TOKENMETER_VERSION` or `TOKENMETER_INSTALL_DIR`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/lteawoo/TokenMeter/master/install.sh \
+  | TOKENMETER_VERSION=0.4.1 TOKENMETER_INSTALL_DIR="$HOME/Applications" sh
+```
 
 ### Homebrew Tap
 
 ```bash
-brew tap lteawoo/tokenmeter
-brew install --cask tokenmeter
+brew install --cask lteawoo/tokenmeter/tokenmeter
 ```
+
+Because Homebrew attaches `com.apple.quarantine` to downloaded casks, allow the app once after installing or upgrading:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/TokenMeter.app
+```
+
+Or install and allow in one line:
+
+```bash
+brew install --cask lteawoo/tokenmeter/tokenmeter && xattr -dr com.apple.quarantine /Applications/TokenMeter.app
+```
+
+If you prefer the GUI, try opening TokenMeter once, open **System Settings**, select **Privacy & Security**, and click **Open Anyway**.
 
 To update an existing Homebrew installation:
 
@@ -53,11 +81,13 @@ The current cask installs the published Apple Silicon macOS build from GitHub Re
 
 ### OR GitHub Releases Download
 
-Download the latest DMG from GitHub Releases and install TokenMeter directly:
+Download the latest DMG from GitHub Releases and copy `TokenMeter.app` to `/Applications`:
 
 ```bash
 open https://github.com/lteawoo/TokenMeter/releases/latest
 ```
+
+Browser downloads also receive `com.apple.quarantine`, so use the same `xattr` or **Privacy & Security** step on first launch.
 
 Current release artifact:
 
