@@ -9,6 +9,7 @@ import {
 } from "@/lib/app-settings";
 import { getProviderLabel } from "@/lib/usage-metrics";
 
+import { ProviderIcon } from "@/components/provider-icon";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
@@ -41,6 +42,7 @@ const TRAY_METRIC_OPTIONS: Array<{ label: string; value: TrayMetricMode }> = [
 const TRAY_SOURCE_OPTIONS = PROVIDER_SCOPES.map((value) => ({
   label: getProviderLabel(value),
   value,
+  icon: <ProviderIcon className="size-3.5 shrink-0" provider={value} />,
 }));
 
 const TRAY_PRESENTATION_OPTIONS: Array<{ label: string; value: TrayPresentationMode }> = [
@@ -56,17 +58,24 @@ function OptionGroup<T extends string>({
   description,
 }: {
   legend: string;
-  options: Array<{ label: string; value: T; disabled?: boolean }>;
+  options: Array<{ label: string; value: T; disabled?: boolean; icon?: ReactNode }>;
   onChange: (value: T) => void;
   value: T;
   description?: string;
 }) {
+  const columnsClass =
+    options.length === 2
+      ? "grid gap-2 sm:grid-cols-2"
+      : options.length === 4
+        ? "grid gap-2 sm:grid-cols-4"
+        : "grid gap-2 sm:grid-cols-3";
+
   return (
     <fieldset className="grid gap-2">
       <legend className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
         {legend}
       </legend>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className={columnsClass}>
         {options.map((option) => (
           <label
             className="flex cursor-pointer items-center gap-2 rounded-xl border border-border/70 bg-secondary/35 px-3 py-2 text-sm text-foreground has-disabled:cursor-default has-disabled:opacity-50"
@@ -80,6 +89,7 @@ function OptionGroup<T extends string>({
               onChange={() => onChange(option.value)}
               type="radio"
             />
+            {option.icon}
             <span>{option.label}</span>
           </label>
         ))}

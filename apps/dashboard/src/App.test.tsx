@@ -659,9 +659,9 @@ describe("App workspace scope selection", () => {
     expectMetric(await screen.findByText("Week"), "100%");
     expect(screen.queryByText("5h")).not.toBeInTheDocument();
     const sessions = await openDashboardTab("Sessions");
-    expect(sessions.getByRole("columnheader", { name: "Weekly usage" })).toBeVisible();
-    expect(sessions.queryByRole("columnheader", { name: "5h usage" })).not.toBeInTheDocument();
-    expect(sessions.getByRole("cell", { name: "0%" })).toBeVisible();
+    expect(sessions.getByRole("columnheader", { name: "Week left" })).toBeVisible();
+    expect(sessions.queryByRole("columnheader", { name: "5h left" })).not.toBeInTheDocument();
+    expect(sessions.getByRole("cell", { name: "100%" })).toBeVisible();
   });
 
   it("switches the dashboard to Antigravity and hides unavailable plan limits", async () => {
@@ -773,7 +773,7 @@ describe("App workspace scope selection", () => {
     expect(antigravityRow.getByText("Antigravity")).toBeVisible();
     expect(antigravityRow.queryByText("N/A")).not.toBeInTheDocument();
     expect(codexRow.getByText("Codex")).toBeVisible();
-    expect(codexRow.getByRole("cell", { name: "10%" })).toBeVisible();
+    expect(codexRow.getByRole("cell", { name: "90%" })).toBeVisible();
   });
 
   it("switches the compact panel to All and uses the latest rate limits for its workspace scope", async () => {
@@ -789,20 +789,20 @@ describe("App workspace scope selection", () => {
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("all");
     expect(switcher.getByRole("button", { name: "All", pressed: true })).toBeVisible();
     expectMetric(screen.getByText("Today"), "5.0K");
-    expectMetric(screen.getByText("5h left"), "90%");
-    expectMetric(screen.getByText("Week left"), "80%");
+    const panelLimits = within(screen.getByRole("region", { name: "Plan limits" }));
+    expectMetric(panelLimits.getByText("5h"), "90%");
+    expectMetric(panelLimits.getByText("Week"), "80%");
 
     fireEvent.click(screen.getByRole("button", { name: /Workspace scope/ }));
     const sharedOption = await screen.findByRole("option", { name: /projects\/memeplate.*2 sessions/ });
     fireEvent.click(sharedOption);
     expectMetric(screen.getByText("Today"), "4.0K");
-    expectMetric(screen.getByText("5h left"), "90%");
+    expectMetric(within(screen.getByRole("region", { name: "Plan limits" })).getByText("5h"), "90%");
 
     fireEvent.click(screen.getByRole("button", { name: /Workspace scope/ }));
     fireEvent.click(await screen.findByRole("option", { name: /projects\/gemini-work/ }));
     expectMetric(screen.getByText("Today"), "1.0K");
-    expect(screen.queryByText("5h left")).toBeNull();
-    expect(screen.queryByText("Week left")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Plan limits" })).toBeNull();
     await waitFor(() => {
       expect(saveAppSettingsMock).toHaveBeenCalledWith({ ...desktopSettings, activeProvider: "all" });
     });
@@ -1046,10 +1046,13 @@ describe("App workspace scope selection", () => {
 
     window.history.replaceState({}, "", "/?view=panel");
     render(<App />);
-    expectMetric(await screen.findByText("5h left"), "74%");
-    expectMetric(screen.getByText("Week left"), "93%");
-    expectMetric(screen.getByText("Gemini Models"), "5H 74% · W 93%");
-    expectMetric(screen.getByText("Claude and GPT models"), "5H Disabled · W 0%");
+    const compactLimits = within(await screen.findByRole("region", { name: "Plan limits" }));
+    expect(compactLimits.getByRole("heading", { name: "Gemini Models" })).toBeVisible();
+    expect(compactLimits.getByRole("progressbar", { name: "Gemini Models 5h limit" })).toHaveAttribute("aria-valuenow", "74");
+    expect(compactLimits.getByRole("progressbar", { name: "Gemini Models Weekly limit" })).toHaveAttribute("aria-valuenow", "93");
+    expect(compactLimits.getByRole("heading", { name: "Claude and GPT models" })).toBeVisible();
+    expect(compactLimits.getByText("Disabled")).toBeVisible();
+    expect(compactLimits.getByRole("progressbar", { name: "Claude and GPT models Weekly limit" })).toHaveAttribute("aria-valuenow", "0");
   });
 
   it("waits for hydrated desktop settings before opening settings from the query string", async () => {

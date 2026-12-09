@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { DailyUsageSummary, ProviderScope } from "@tokenmeter/core";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, XAxis, YAxis } from "recharts";
+import { ProviderIcon } from "@/components/provider-icon";
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { formatCompactTokenNumber, formatNumber, formatShortDateKey, getProviderLabel, type DailyChartPoint } from "@/lib/usage-metrics";
 
@@ -85,7 +86,13 @@ export function ToolComparison({ days, records, scope, periodLabel }: {
       <ul className="max-h-44 space-y-3 overflow-auto">
         {models.map(({ tool, name, tokens }) => <li key={JSON.stringify([tool, name])}>
           <div className="flex items-baseline justify-between gap-2 text-sm">
-            <span className="min-w-0 break-all">{name} <small className="text-muted-foreground">· {getProviderLabel(tool)}</small></span>
+            <span className="inline-flex min-w-0 flex-wrap items-center gap-1 break-all">
+              <span>{name}</span>
+              <small className="inline-flex items-center gap-1 text-muted-foreground">
+                · <ProviderIcon className="size-3 shrink-0" provider={tool} />
+                {getProviderLabel(tool)}
+              </small>
+            </span>
             <span className="font-mono">{formatCompactTokenNumber(tokens)}</span>
           </div>
           <div className="mt-1 h-1 rounded bg-secondary"><div className="h-full rounded"

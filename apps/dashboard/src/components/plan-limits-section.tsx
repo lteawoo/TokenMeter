@@ -47,12 +47,14 @@ function LimitRow({
   label,
   ariaLabel,
   snapshot,
+  compact,
 }: {
   groupLabel: string;
   provider: ProviderId;
   label: string;
   ariaLabel: string;
   snapshot: RateLimitSnapshot;
+  compact: boolean;
 }) {
   const remaining = remainingPercent(snapshot);
   const value = formatRateLimitSnapshotValue(snapshot);
@@ -63,7 +65,9 @@ function LimitRow({
       className="flex items-center gap-2 text-xs"
       title={resetText ? `Resets ${resetText}` : undefined}
     >
-      <span className="w-10 shrink-0 text-[11px] text-muted-foreground">{label}</span>
+      <span className={compact ? "w-9 shrink-0 text-[11px] text-muted-foreground" : "w-10 shrink-0 text-[11px] text-muted-foreground"}>
+        {label}
+      </span>
       <div
         aria-label={`${groupLabel} ${ariaLabel}`}
         aria-valuemax={100}
@@ -80,7 +84,7 @@ function LimitRow({
       <span className={`min-w-10 shrink-0 text-right font-mono text-xs font-semibold tabular-nums ${valueTone(snapshot)}`}>
         {value}
       </span>
-      {resetText ? (
+      {!compact && resetText ? (
         <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline">
           {resetText}
         </span>
@@ -89,24 +93,29 @@ function LimitRow({
   );
 }
 
-export function PlanLimitsSection({ groups }: { groups: RateLimitGroup[] }) {
+export function PlanLimitsSection({
+  groups,
+  compact = false,
+}: {
+  groups: RateLimitGroup[];
+  compact?: boolean;
+}) {
   if (groups.length === 0) {
     return null;
   }
 
   const singleGroup = groups.length === 1;
+  const gridClass = compact
+    ? "grid grid-cols-1 gap-1.5"
+    : singleGroup
+      ? "grid grid-cols-1 gap-2"
+      : groups.length === 2
+        ? "grid gap-2 md:grid-cols-2"
+        : "grid gap-2 md:grid-cols-3";
 
   return (
     <section aria-label="Plan limits">
-      <div
-        className={
-          singleGroup
-            ? "grid grid-cols-1 gap-2"
-            : groups.length === 2
-              ? "grid gap-2 md:grid-cols-2"
-              : "grid gap-2 md:grid-cols-3"
-        }
-      >
+      <div className={gridClass}>
         {groups.map((group) => {
           const windows: Array<{
             key: string;
@@ -133,20 +142,34 @@ export function PlanLimitsSection({ groups }: { groups: RateLimitGroup[] }) {
 
           return (
             <div
-              className="grid gap-1.5 rounded-lg border border-border/60 bg-card/45 px-3 py-2"
+              className={
+                compact
+                  ? "grid gap-1 rounded-lg border border-border/60 bg-card/45 px-2.5 py-1.5"
+                  : "grid gap-1.5 rounded-lg border border-border/60 bg-card/45 px-3 py-2"
+              }
               key={`${group.provider}:${group.id}`}
             >
               <div className="flex items-center gap-1.5">
-                <ProviderIcon className="size-3.5 shrink-0 text-foreground" provider={group.provider} />
-                <h3 className="truncate text-xs font-semibold text-foreground">
+                <ProviderIcon
+                  className={compact ? "size-3 shrink-0 text-foreground" : "size-3.5 shrink-0 text-foreground"}
+                  provider={group.provider}
+                />
+                <h3 className={compact ? "truncate text-[11px] font-semibold text-foreground" : "truncate text-xs font-semibold text-foreground"}>
                   {group.label}
                 </h3>
               </div>
 
-              <div className={singleGroup && windows.length > 1 ? "grid gap-x-5 gap-y-1 sm:grid-cols-2" : "grid gap-1"}>
+              <div
+                className={
+                  !compact && singleGroup && windows.length > 1
+                    ? "grid gap-x-5 gap-y-1 sm:grid-cols-2"
+                    : "grid gap-1"
+                }
+              >
                 {windows.map(({ key, label, ariaLabel, snapshot }) => (
                   <LimitRow
                     ariaLabel={ariaLabel}
+                    compact={compact}
                     groupLabel={group.label}
                     key={key}
                     label={label}

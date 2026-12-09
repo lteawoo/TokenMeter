@@ -161,7 +161,6 @@ export type ScopedUsageMetrics = {
   latest: SessionSummary | null;
   latestRateLimitSession: SessionSummary | null;
   rateLimitGroups: RateLimitGroup[];
-  primaryRateLimitGroup: RateLimitGroup | null;
   filteredDailyUsageRecords: DailyUsageSummary[];
   dailyChartData: DailyChartPoint[];
   todayDailyUsage: DailyChartPoint;
@@ -333,53 +332,6 @@ function getPeakDay(chartData: DailyChartPoint[], todayKey: string) {
   );
 }
 
-function selectPrimaryRateLimitGroup(
-  groups: RateLimitGroup[],
-  latestSession: SessionSummary | null,
-): RateLimitGroup | null {
-  if (groups.length === 0) {
-    return null;
-  }
-  if (groups.length === 1) {
-    return groups[0] ?? null;
-  }
-
-  const latestProvider = latestSession?.provider;
-  const providerGroups = latestProvider
-    ? groups.filter((group) => group.provider === latestProvider)
-    : groups;
-  const candidates = providerGroups.length > 0 ? providerGroups : groups;
-
-  if (candidates.length === 1) {
-    return candidates[0] ?? null;
-  }
-
-  const model = latestSession?.model?.toLowerCase() ?? "";
-  const preferThirdParty =
-    model.includes("claude") ||
-    model.includes("gpt") ||
-    model.startsWith("o1") ||
-    model.startsWith("o3") ||
-    model.startsWith("o4");
-
-  if (preferThirdParty) {
-    const match = candidates.find(
-      (group) => group.id === "3p" || group.label.toLowerCase().includes("claude"),
-    );
-    if (match) {
-      return match;
-    }
-  }
-
-  return (
-    candidates.find(
-      (group) => group.id === "gemini" || group.label.toLowerCase().includes("gemini"),
-    ) ??
-    candidates[0] ??
-    null
-  );
-}
-
 export function buildScopedUsageMetrics({
   overviewRateLimitGroups,
   overviewRateLimitSession,
@@ -428,7 +380,6 @@ export function buildScopedUsageMetrics({
             },
           ]
         : [];
-  const primaryRateLimitGroup = selectPrimaryRateLimitGroup(rateLimitGroups, latest);
 
   const dailyChartData = aggregateDailyUsageForPeriod(filteredDailyUsageRecords, todayKey, "7d");
   const todayDailyUsage = dailyChartData.at(-1) ?? createEmptyDailyUsagePoint(todayKey);
@@ -472,7 +423,6 @@ export function buildScopedUsageMetrics({
     latest,
     latestRateLimitSession,
     rateLimitGroups,
-    primaryRateLimitGroup,
     filteredDailyUsageRecords,
     dailyChartData,
     todayDailyUsage,

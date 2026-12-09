@@ -16,7 +16,7 @@
         "label": "main",
         "title": "TokenMeter",
         "width": 352,
-        "height": 332,
+        "height": 380,
         "resizable": false,
         "decorations": false,
         "visible": false,

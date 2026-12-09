@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { ArrowRight, RefreshCw, Settings } from "lucide-react";
 
+import { PlanLimitsSection } from "@/components/plan-limits-section";
 import { ProviderSwitcher } from "@/components/provider-switcher";
 import { APP_VERSION_LABEL, UpdateActionCard } from "@/components/update-action-card";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,6 @@ import { getAppUpdateStatusLabel, shouldShowCompactUpdateCard } from "@/lib/app-
 import {
   formatCompactTokenNumber,
   formatModelLabel,
-  formatRateLimitSnapshotValue,
   type ScopedUsageMetrics,
 } from "@/lib/usage-metrics";
 
@@ -84,7 +84,6 @@ export function CompactPanelView({
   const {
     latest,
     rateLimitGroups,
-    primaryRateLimitGroup,
     todayDailyUsage,
     todayUsage,
     dailyAverage,
@@ -148,39 +147,8 @@ export function CompactPanelView({
         <ProviderSwitcher {...providerSwitcher} />
 
         <div className="panel-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-          <div className="grid auto-cols-fr grid-flow-col gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <CompactStatTile label="Today" value={formatCompactTokenNumber(todayUsage)} />
-            {primaryRateLimitGroup?.fiveHour && (
-              <CompactStatTile
-                label="5h left"
-                value={formatRateLimitSnapshotValue(primaryRateLimitGroup.fiveHour)}
-              />
-            )}
-            {primaryRateLimitGroup?.weekly && (
-              <CompactStatTile
-                label="Week left"
-                value={formatRateLimitSnapshotValue(primaryRateLimitGroup.weekly)}
-              />
-            )}
-          </div>
-          {rateLimitGroups.length > 1 ? (
-            <div className="grid gap-1 border-y border-border/50 py-1.5">
-              {rateLimitGroups.map((group) => {
-                const parts = [
-                  group.fiveHour ? `5H ${formatRateLimitSnapshotValue(group.fiveHour)}` : null,
-                  group.weekly ? `W ${formatRateLimitSnapshotValue(group.weekly)}` : null,
-                ].filter(Boolean);
-                return (
-                  <CompactMetric
-                    key={`${group.provider}:${group.id}`}
-                    label={group.label}
-                    value={parts.join(" · ")}
-                  />
-                );
-              })}
-            </div>
-          ) : null}
-          <div className="grid grid-cols-2 gap-2">
             <CompactStatTile
               label="Input today"
               value={formatCompactTokenNumber(todayDailyUsage.inputTokens)}
@@ -190,6 +158,8 @@ export function CompactPanelView({
               value={formatCompactTokenNumber(todayDailyUsage.outputTokens)}
             />
           </div>
+
+          <PlanLimitsSection compact groups={rateLimitGroups} />
 
           {compactUpdateCardVisible ? (
             <UpdateActionCard {...updateAction} compact />
