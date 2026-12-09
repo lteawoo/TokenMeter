@@ -4,7 +4,7 @@
 
 - Product: local-service-backed Tauri desktop app
 - Primary target: macOS desktop distribution
-- Primary install channel: Homebrew Cask via custom tap
+- Primary install channels: root `install.sh` script (no Gatekeeper prompt on ad-hoc builds) and Homebrew Cask via custom tap
 - Secondary install channel: direct download from GitHub Releases
 - Artifact hosting: GitHub Releases
 - External hosting: none
@@ -64,10 +64,14 @@ This has two practical consequences:
 
 ### Signing and Platform Readiness
 
-- Prepare Apple Developer signing credentials
-- Configure notarization for macOS release builds
-- Validate app icon assets and bundle metadata
-- Decide when Windows signing becomes necessary
+- Current ad-hoc distribution (`signingIdentity: "-"`):
+  - Seals the app bundle resources and verifies with `packaging/macos/verify-dmg.sh`
+  - Ships through `install.sh` (verifies GitHub Release SHA-256 digest and bundle signature without adding `com.apple.quarantine`) and the custom Homebrew tap with `caveats` for the one-time Gatekeeper allow step
+- Future notarized public distribution:
+  - Prepare Apple Developer ID Application signing credentials
+  - Configure Apple notarization so browser downloads and Homebrew Cask installs open without Gatekeeper prompts (and to qualify for official `homebrew/cask`)
+  - Validate app icon assets and bundle metadata
+  - Decide when Windows signing becomes necessary
 
 ### Runtime Safety
 

@@ -8,8 +8,13 @@ Create a dedicated tap repository:
 - Install command:
 
 ```bash
-brew tap lteawoo/tokenmeter
-brew install --cask tokenmeter
+brew install --cask lteawoo/tokenmeter/tokenmeter
+```
+
+First-launch allow step (required for ad-hoc signed builds because Homebrew attaches `com.apple.quarantine`):
+
+```bash
+xattr -dr com.apple.quarantine /Applications/TokenMeter.app
 ```
 
 Update command:
@@ -28,7 +33,15 @@ The tap repository is now published at `lteawoo/homebrew-tokenmeter`.
 - Homebrew tap updates stay isolated from product code changes
 - Cask-only maintenance is simpler
 - The repository naming matches Homebrew conventions for shorter tap commands
-- GitHub Releases in `lteawoo/TokenMeter` can remain the source of signed DMG artifacts
+- GitHub Releases in `lteawoo/TokenMeter` can remain the source of release DMG artifacts
+
+## Ad-Hoc Signing And Gatekeeper Notes
+
+Current TokenMeter releases use ad-hoc signing (`signingIdentity: "-"`) and are not notarized by Apple.
+
+- Modern Homebrew attaches `com.apple.quarantine` to downloaded casks and no longer provides `--no-quarantine`.
+- The cask keeps a `caveats` block that shows the `xattr` command and the **System Settings** allow path rather than silently stripping quarantine during install.
+- Users who want an install path without a Gatekeeper prompt can use the root [install.sh](../install.sh) script documented in [README.md](../README.md).
 
 ## Recommended Repository Layout
 
@@ -62,8 +75,7 @@ It points at the latest published GitHub Release DMG asset and its SHA256.
 
 ```bash
 brew uninstall --cask tokenmeter || true
-brew tap lteawoo/tokenmeter
-brew install --cask tokenmeter
+brew install --cask lteawoo/tokenmeter/tokenmeter
 brew upgrade --cask tokenmeter
 ```
 
