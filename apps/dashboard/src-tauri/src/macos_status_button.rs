@@ -1,16 +1,21 @@
 use std::cell::RefCell;
 
 use objc2::{
-    define_class, msg_send, rc::Retained, sel, DefinedClass, MainThreadMarker, MainThreadOnly,
+    define_class, msg_send, rc::Retained, runtime::AnyObject, sel, AnyThread, DefinedClass,
+    MainThreadMarker, MainThreadOnly,
 };
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSMenu,
-    NSStatusBarButton,
+    NSApplication, NSAttributedStringAttachmentConveniences, NSEvent, NSEventMask,
+    NSEventModifierFlags, NSEventType, NSFont, NSFontAttributeName, NSImage, NSMenu,
+    NSStatusBarButton, NSTextAttachment,
 };
-use objc2_foundation::NSObject;
+use objc2_foundation::{
+    NSAttributedString, NSData, NSDictionary, NSMutableAttributedString, NSObject, NSPoint, NSRect,
+    NSSize, NSString,
+};
 use tauri::{tray::TrayIcon, Runtime};
 
-use crate::toggle_or_show_main_window_at_tray;
+use crate::{providers::TrayStatusSegment, toggle_or_show_main_window_at_tray, tray_icons};
 
 struct StatusAction {
     menu: Retained<NSMenu>,
@@ -73,5 +78,65 @@ pub(super) fn install<R: Runtime>(tray: &TrayIcon<R>) -> tauri::Result<()> {
         }
         button.sendActionOn(NSEventMask::LeftMouseUp | NSEventMask::RightMouseUp);
         TARGET.with(|slot| slot.replace(Some(target)));
+    })
+}
+
+pub(super) fn set_multi_provider_title<R: Runtime>(
+    tray: &TrayIcon<R>,
+    segments: &[TrayStatusSegment],
+) -> tauri::Result<()> {
+    let owned_segments = segments.to_vec();
+    tray.with_inner_tray_icon(move |inner| {
+        let mtm = MainThreadMarker::new().expect("Tauri updates tray icons on the main thread");
+        let Some(item) = inner.ns_status_item() else {
+            return;
+        };
+        let Some(button) = item.button(mtm) else {
+            return;
+        };
+
+        let result = NSMutableAttributedString::new();
+        let font = NSFont::menuBarFontOfSize(0.0);
+        let text_attrs = unsafe {
+            NSDictionary::from_slices(&[NSFontAttributeName], &[font.as_ref() as &AnyObject])
+        };
+
+        for (index, segment) in owned_segments.iter().enumerate() {
+            if index > 0 {
+                let spacer = NSString::from_str("  ");
+                let spacer_attr = unsafe {
+                    NSAttributedString::initWithString_attributes(
+                        NSAttributedString::alloc(),
+                        &spacer,
+                        Some(&text_attrs),
+                    )
+                };
+                result.appendAttributedString(&spacer_attr);
+            }
+
+            let png_bytes = tray_icons::tray_png_bytes_for_provider(segment.provider);
+            let data = NSData::with_bytes(png_bytes);
+            if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+                image.setSize(NSSize::new(15.0, 15.0));
+                image.setTemplate(true);
+                let attachment = NSTextAttachment::new();
+                attachment.setImage(Some(&image));
+                attachment.setBounds(NSRect::new(NSPoint::new(0.0, -3.0), NSSize::new(15.0, 15.0)));
+                let icon_attr = NSAttributedString::attributedStringWithAttachment(&attachment);
+                result.appendAttributedString(&icon_attr);
+            }
+
+            let label = NSString::from_str(&format!(" {}", segment.text));
+            let label_attr = unsafe {
+                NSAttributedString::initWithString_attributes(
+                    NSAttributedString::alloc(),
+                    &label,
+                    Some(&text_attrs),
+                )
+            };
+            result.appendAttributedString(&label_attr);
+        }
+
+        button.setAttributedTitle(&result);
     })
 }

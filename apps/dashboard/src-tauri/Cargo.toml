@@ -29,8 +29,8 @@ tauri-plugin-log = "2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSStatusItem", "NSStatusBarButton", "NSMenu", "NSEvent", "NSControl", "NSButton"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["NSObject"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSStatusItem", "NSStatusBarButton", "NSMenu", "NSEvent", "NSControl", "NSButton", "NSAttributedString", "NSTextAttachment", "NSImage", "NSFont"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSObject", "NSAttributedString", "NSData", "NSDictionary", "NSGeometry", "NSString"] }
 
 [dev-dependencies]
 tauri = { version = "2.10.3", features = ["test"] }

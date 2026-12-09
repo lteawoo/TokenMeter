@@ -209,39 +209,229 @@ fn merge_provider_overviews(overviews: Vec<UsageOverview>, limit: usize) -> Usag
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TrayStatusSegment {
+    pub(crate) provider: ProviderId,
+    pub(crate) text: String,
+}
+
+fn provider_prefix(provider: ProviderId) -> &'static str {
+    match provider {
+        ProviderId::Codex => "CDX",
+        ProviderId::Antigravity => "AGY",
+    }
+}
+
+fn today_tokens_for_provider(overview: &UsageOverview, provider: Option<ProviderId>) -> u64 {
+    let today = Local::now().format("%Y-%m-%d").to_string();
+    overview
+        .daily_usage
+        .iter()
+        .filter(|record| record.date == today && provider.is_none_or(|p| record.provider == p))
+        .map(|record| record.usage.total_tokens)
+        .sum()
+}
+
+fn has_provider_data(overview: &UsageOverview, provider: ProviderId) -> bool {
+    overview.sessions.iter().any(|s| s.provider == provider)
+        || overview.daily_usage.iter().any(|d| d.provider == provider)
+        || overview.rate_limit_groups.iter().any(|g| g.provider == provider)
+        || overview
+            .latest_rate_limit_session
+            .as_ref()
+            .is_some_and(|s| s.provider == provider)
+}
+
+fn format_provider_rate_limit_text(
+    overview: &UsageOverview,
+    provider: ProviderId,
+    tray_metric_mode: TrayMetricMode,
+) -> Option<String> {
+    let (primary, secondary) = match provider {
+        ProviderId::Codex => {
+            if let Some(group) = overview
+                .rate_limit_groups
+                .iter()
+                .find(|group| group.provider == ProviderId::Codex)
+            {
+                (group.five_hour.as_ref(), group.weekly.as_ref())
+            } else if let Some(latest) = overview
+                .latest_rate_limit_session
+                .as_ref()
+                .filter(|s| s.provider == ProviderId::Codex)
+            {
+                (
+                    latest.primary_rate_limit.as_ref(),
+                    latest.secondary_rate_limit.as_ref(),
+                )
+            } else {
+                (None, None)
+            }
+        }
+        ProviderId::Antigravity => {
+            let latest_model = overview
+                .sessions
+                .iter()
+                .find(|s| s.provider == ProviderId::Antigravity)
+                .and_then(|s| s.model.as_deref())
+                .or_else(|| {
+                    overview
+                        .latest_session
+                        .as_ref()
+                        .filter(|s| s.provider == ProviderId::Antigravity)
+                        .and_then(|s| s.model.as_deref())
+                });
+            if let Some(group) =
+                antigravity_quota::select_tray_group(&overview.rate_limit_groups, latest_model)
+            {
+                (group.five_hour.as_ref(), group.weekly.as_ref())
+            } else {
+                (None, None)
+            }
+        }
+    };
+
+    format_window_pair(primary, secondary, tray_metric_mode)
+}
+
+fn format_window_pair(
+    primary: Option<&RateLimitSnapshot>,
+    secondary: Option<&RateLimitSnapshot>,
+    tray_metric_mode: TrayMetricMode,
+) -> Option<String> {
+    let five_hour_remaining = remaining_percent(primary);
+    let weekly_remaining = remaining_percent(secondary);
+
+    match tray_metric_mode {
+        TrayMetricMode::FiveHour => five_hour_remaining
+            .map(|value| format!("5H {value}"))
+            .or_else(|| {
+                primary
+                    .is_some_and(|snapshot| snapshot.disabled)
+                    .then(|| weekly_remaining.map(|value| format!("W {value}")))
+                    .flatten()
+            }),
+        TrayMetricMode::Weekly => weekly_remaining.map(|value| format!("W {value}")),
+        TrayMetricMode::Both => {
+            let parts = [
+                five_hour_remaining.map(|value| format!("5H {value}")),
+                weekly_remaining.map(|value| format!("W {value}")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>();
+
+            (!parts.is_empty()).then(|| parts.join(" "))
+        }
+        TrayMetricMode::Today => None,
+    }
+}
+
+pub(crate) fn format_tray_segments(
+    overview: &UsageOverview,
+    tray_metric_mode: TrayMetricMode,
+) -> Vec<TrayStatusSegment> {
+    match overview.provider {
+        ProviderScope::Codex => {
+            let text = if tray_metric_mode == TrayMetricMode::Today {
+                Some(compact_tokens(today_tokens_for_provider(overview, None)))
+            } else {
+                format_provider_rate_limit_text(overview, ProviderId::Codex, tray_metric_mode)
+            };
+            text.into_iter()
+                .map(|text| TrayStatusSegment {
+                    provider: ProviderId::Codex,
+                    text,
+                })
+                .collect()
+        }
+        ProviderScope::Antigravity => {
+            let text = if tray_metric_mode == TrayMetricMode::Today {
+                Some(compact_tokens(today_tokens_for_provider(overview, None)))
+            } else {
+                format_provider_rate_limit_text(overview, ProviderId::Antigravity, tray_metric_mode)
+                    .or_else(|| Some(compact_tokens(today_tokens_for_provider(overview, None))))
+            };
+            text.into_iter()
+                .map(|text| TrayStatusSegment {
+                    provider: ProviderId::Antigravity,
+                    text,
+                })
+                .collect()
+        }
+        ProviderScope::All => {
+            let mut segments = Vec::new();
+            for provider in [ProviderId::Codex, ProviderId::Antigravity] {
+                if !has_provider_data(overview, provider) {
+                    continue;
+                }
+                let text = if tray_metric_mode == TrayMetricMode::Today {
+                    Some(compact_tokens(today_tokens_for_provider(
+                        overview,
+                        Some(provider),
+                    )))
+                } else {
+                    format_provider_rate_limit_text(overview, provider, tray_metric_mode).or_else(
+                        || {
+                            (provider == ProviderId::Antigravity).then(|| {
+                                compact_tokens(today_tokens_for_provider(overview, Some(provider)))
+                            })
+                        },
+                    )
+                };
+                if let Some(text) = text {
+                    segments.push(TrayStatusSegment { provider, text });
+                }
+            }
+            segments
+        }
+    }
+}
+
 pub(crate) fn format_tray_status(
     overview: &UsageOverview,
     tray_metric_mode: TrayMetricMode,
     tray_presentation_mode: TrayPresentationMode,
 ) -> Option<String> {
-    if tray_metric_mode != TrayMetricMode::Today {
-        if let Some(status) = format_rate_limit_tray_status(overview, tray_metric_mode) {
-            return Some(status);
-        }
-        if overview.provider != ProviderScope::Antigravity {
-            return None;
-        }
+    let segments = format_tray_segments(overview, tray_metric_mode);
+    if segments.is_empty() {
+        return None;
     }
 
-    let today = Local::now().format("%Y-%m-%d").to_string();
-    let total = overview
-        .daily_usage
-        .iter()
-        .filter(|record| record.date == today)
-        .map(|record| record.usage.total_tokens)
-        .sum();
-    let compact = compact_tokens(total);
-    match tray_presentation_mode {
-        TrayPresentationMode::IconAndText => Some(compact),
-        TrayPresentationMode::TextOnly => {
-            let prefix = match overview.provider {
-                ProviderScope::All => "ALL",
-                ProviderScope::Codex => "CDX",
-                ProviderScope::Antigravity => "AGY",
-            };
-            Some(format!("{prefix} {compact}"))
+    if overview.provider == ProviderScope::All {
+        if segments.len() > 1 {
+            return Some(
+                segments
+                    .iter()
+                    .map(|segment| format!("{} {}", provider_prefix(segment.provider), segment.text))
+                    .collect::<Vec<_>>()
+                    .join(" · "),
+            );
         }
+        let only = &segments[0];
+        return match tray_presentation_mode {
+            TrayPresentationMode::IconAndText => Some(only.text.clone()),
+            TrayPresentationMode::TextOnly => {
+                Some(format!("{} {}", provider_prefix(only.provider), only.text))
+            }
+        };
     }
+
+    let only = &segments[0];
+    if tray_metric_mode == TrayMetricMode::Today
+        || (overview.provider == ProviderScope::Antigravity
+            && format_provider_rate_limit_text(overview, ProviderId::Antigravity, tray_metric_mode)
+                .is_none())
+    {
+        return match tray_presentation_mode {
+            TrayPresentationMode::IconAndText => Some(only.text.clone()),
+            TrayPresentationMode::TextOnly => {
+                Some(format!("{} {}", provider_prefix(only.provider), only.text))
+            }
+        };
+    }
+
+    Some(only.text.clone())
 }
 
 fn compact_tokens(total: u64) -> String {
@@ -274,100 +464,6 @@ fn remaining_percent(snapshot: Option<&RateLimitSnapshot>) -> Option<u64> {
     snapshot
         .filter(|value| !value.disabled)
         .map(|value| (100_i64 - value.used_percent.round() as i64).max(0) as u64)
-}
-
-fn select_tray_rate_limits(
-    overview: &UsageOverview,
-) -> (Option<&RateLimitSnapshot>, Option<&RateLimitSnapshot>) {
-    match overview.provider {
-        ProviderScope::Antigravity => {
-            let latest_model = overview
-                .latest_session
-                .as_ref()
-                .and_then(|session| session.model.as_deref());
-            if let Some(group) =
-                antigravity_quota::select_tray_group(&overview.rate_limit_groups, latest_model)
-            {
-                return (group.five_hour.as_ref(), group.weekly.as_ref());
-            }
-            (None, None)
-        }
-        ProviderScope::Codex => {
-            if let Some(group) = overview
-                .rate_limit_groups
-                .iter()
-                .find(|group| group.provider == ProviderId::Codex)
-            {
-                return (group.five_hour.as_ref(), group.weekly.as_ref());
-            }
-            let latest = overview.latest_rate_limit_session.as_ref();
-            (
-                latest.and_then(|session| session.primary_rate_limit.as_ref()),
-                latest.and_then(|session| session.secondary_rate_limit.as_ref()),
-            )
-        }
-        ProviderScope::All => {
-            if let Some(latest) = overview.latest_session.as_ref() {
-                if latest.provider == ProviderId::Antigravity {
-                    if let Some(group) = antigravity_quota::select_tray_group(
-                        &overview.rate_limit_groups,
-                        latest.model.as_deref(),
-                    ) {
-                        return (group.five_hour.as_ref(), group.weekly.as_ref());
-                    }
-                } else if let Some(group) = overview
-                    .rate_limit_groups
-                    .iter()
-                    .find(|group| group.provider == ProviderId::Codex)
-                {
-                    return (group.five_hour.as_ref(), group.weekly.as_ref());
-                }
-            }
-            if let Some(latest) = overview.latest_rate_limit_session.as_ref() {
-                return (
-                    latest.primary_rate_limit.as_ref(),
-                    latest.secondary_rate_limit.as_ref(),
-                );
-            }
-            if let Some(group) = overview.rate_limit_groups.first() {
-                return (group.five_hour.as_ref(), group.weekly.as_ref());
-            }
-            (None, None)
-        }
-    }
-}
-
-fn format_rate_limit_tray_status(
-    overview: &UsageOverview,
-    tray_metric_mode: TrayMetricMode,
-) -> Option<String> {
-    let (primary, secondary) = select_tray_rate_limits(overview);
-    let five_hour_remaining = remaining_percent(primary);
-    let weekly_remaining = remaining_percent(secondary);
-
-    match tray_metric_mode {
-        TrayMetricMode::FiveHour => five_hour_remaining
-            .map(|value| format!("5H {value}"))
-            .or_else(|| {
-                primary
-                    .is_some_and(|snapshot| snapshot.disabled)
-                    .then(|| weekly_remaining.map(|value| format!("W {value}")))
-                    .flatten()
-            }),
-        TrayMetricMode::Weekly => weekly_remaining.map(|value| format!("W {value}")),
-        TrayMetricMode::Both => {
-            let parts = [
-                five_hour_remaining.map(|value| format!("5H {value}")),
-                weekly_remaining.map(|value| format!("W {value}")),
-            ]
-            .into_iter()
-            .flatten()
-            .collect::<Vec<_>>();
-
-            (!parts.is_empty()).then(|| parts.join(" "))
-        }
-        TrayMetricMode::Today => None,
-    }
 }
 
 fn modified_unix_ms(metadata: &fs::Metadata) -> Option<u64> {
@@ -527,7 +623,20 @@ mod tests {
                 TrayPresentationMode::TextOnly
             )
             .as_deref(),
-            Some("5H 100")
+            Some("CDX 5H 100 · AGY 200")
+        );
+        assert_eq!(
+            format_tray_segments(&limited, TrayMetricMode::Today),
+            vec![
+                TrayStatusSegment {
+                    provider: ProviderId::Codex,
+                    text: "1K".into(),
+                },
+                TrayStatusSegment {
+                    provider: ProviderId::Antigravity,
+                    text: "200".into(),
+                },
+            ]
         );
         assert_eq!(
             format_tray_status(
@@ -536,7 +645,7 @@ mod tests {
                 TrayPresentationMode::IconAndText
             )
             .as_deref(),
-            Some("1.2K")
+            Some("CDX 1K · AGY 200")
         );
     }
 

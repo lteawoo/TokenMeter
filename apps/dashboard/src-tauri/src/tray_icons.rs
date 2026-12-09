@@ -1,10 +1,18 @@
 use tauri::image::Image;
 
-use crate::providers::ProviderScope;
+use crate::providers::{ProviderId, ProviderScope};
 
 const TRAY_ALL_PNG: &[u8] = include_bytes!("../icons/tray-all.png");
 const TRAY_CODEX_PNG: &[u8] = include_bytes!("../icons/tray-codex.png");
 const TRAY_ANTIGRAVITY_PNG: &[u8] = include_bytes!("../icons/tray-antigravity.png");
+
+#[cfg(target_os = "macos")]
+pub(crate) fn tray_png_bytes_for_provider(provider: ProviderId) -> &'static [u8] {
+    match provider {
+        ProviderId::Codex => TRAY_CODEX_PNG,
+        ProviderId::Antigravity => TRAY_ANTIGRAVITY_PNG,
+    }
+}
 
 pub(crate) fn tray_icon_for_scope(scope: ProviderScope) -> Image<'static> {
     let bytes = match scope {

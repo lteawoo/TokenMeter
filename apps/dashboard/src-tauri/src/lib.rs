@@ -272,18 +272,34 @@ pub(crate) fn sync_tray_status<R: Runtime>(
         return Ok(());
     };
 
+    let segments = overview
+        .map(|overview| providers::format_tray_segments(overview, tray_metric_mode))
+        .unwrap_or_default();
     let status_text = overview.and_then(|overview| {
         providers::format_tray_status(overview, tray_metric_mode, tray_presentation_mode)
     });
     let title = tray_title(status_text.as_deref());
     let show_icon = should_show_tray_icon(status_text.as_deref(), tray_presentation_mode);
 
-    tray.set_icon(show_icon.then(|| tray_icons::tray_icon_for_scope(tray_provider)))?;
-    if show_icon {
-        tray.set_icon_as_template(true)?;
+    #[cfg(target_os = "macos")]
+    let rendered_multi_provider = tray_provider == providers::ProviderScope::All
+        && show_icon
+        && !segments.is_empty();
+    #[cfg(not(target_os = "macos"))]
+    let rendered_multi_provider = false;
+
+    if rendered_multi_provider {
+        tray.set_icon(None)?;
+        #[cfg(target_os = "macos")]
+        macos_status_button::set_multi_provider_title(&tray, &segments)?;
+    } else {
+        tray.set_icon(show_icon.then(|| tray_icons::tray_icon_for_scope(tray_provider)))?;
+        if show_icon {
+            tray.set_icon_as_template(true)?;
+        }
+        tray.set_title(Some(title))?;
     }
 
-    tray.set_title(Some(title))?;
     tray.set_tooltip(
         status_text
             .as_ref()
