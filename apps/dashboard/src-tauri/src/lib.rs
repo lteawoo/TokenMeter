@@ -198,12 +198,20 @@ fn toggle_or_show_main_window_at_tray<R: Runtime>(
 }
 
 pub(crate) fn refresh_tray_from_source<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    refresh_tray_from_source_with_options(app, false)
+}
+
+fn refresh_tray_from_source_with_options<R: Runtime>(
+    app: &AppHandle<R>,
+    force_quota_refresh: bool,
+) -> tauri::Result<()> {
     let app_settings = settings::load_app_settings(app).unwrap_or_default();
     let overview = providers::get_provider_overview(
         app,
         &app_settings,
         app_settings.tray_provider,
         providers::clamp_limit(None),
+        force_quota_refresh,
     )
     .ok();
 
@@ -305,7 +313,7 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().0.as_str() {
             MENU_OPEN_DASHBOARD => show_dashboard_window(app, false),
             MENU_REFRESH_DASHBOARD => {
-                let _ = refresh_tray_from_source(app);
+                let _ = refresh_tray_from_source_with_options(app, true);
             }
             MENU_CHECK_FOR_UPDATES => {
                 let app_handle = app.clone();

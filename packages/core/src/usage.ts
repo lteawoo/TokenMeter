@@ -1,6 +1,7 @@
 import type {
   DailyUsageSummary,
   ProviderId,
+  RateLimitGroup,
   SessionSummary,
   UsageOverview,
   UsageTotals,
@@ -139,6 +140,7 @@ export function mergeProviderOverviews(
   overviews: Array<{
     provider: ProviderId;
     sessionsDir: string;
+    rateLimitGroups?: RateLimitGroup[];
     sessions: SessionSummary[];
     dailyUsage: DailyUsageSummary[];
   }>,
@@ -147,14 +149,16 @@ export function mergeProviderOverviews(
   const combinedSessions = overviews.flatMap((overview) => overview.sessions)
     .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
   const latestRateLimitSession = combinedSessions.find((s) => s.primaryRateLimit || s.secondaryRateLimit) ?? null;
+  const rateLimitGroups = overviews.flatMap((overview) => overview.rateLimitGroups ?? []);
   const sessions = combinedSessions.slice(0, limit);
   const dailyUsage = aggregateDailyUsage(overviews.flatMap((overview) => overview.dailyUsage));
 
   return {
     provider: "all",
+    rateLimitGroups,
     latestRateLimitSession,
     capabilities: {
-      rateLimits: latestRateLimitSession !== null,
+      rateLimits: rateLimitGroups.length > 0 || latestRateLimitSession !== null,
       reasoningTokens: true,
     },
     generatedAt: new Date().toISOString(),

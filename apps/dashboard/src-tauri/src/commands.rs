@@ -28,6 +28,7 @@ pub fn get_provider_overview<R: Runtime>(
     app: AppHandle<R>,
     provider: Option<ProviderScope>,
     limit: Option<usize>,
+    force_quota_refresh: Option<bool>,
 ) -> Result<UsageOverview, String> {
     let settings = settings::load_app_settings(&app).unwrap_or_default();
     providers::get_provider_overview(
@@ -35,6 +36,7 @@ pub fn get_provider_overview<R: Runtime>(
         &settings,
         provider.unwrap_or(settings.active_provider),
         providers::clamp_limit(limit),
+        force_quota_refresh.unwrap_or(false),
     )
 }
 

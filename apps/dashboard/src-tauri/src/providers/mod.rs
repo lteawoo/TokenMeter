@@ -1,4 +1,5 @@
 mod antigravity;
+mod antigravity_quota;
 mod codex;
 
 pub(crate) use antigravity::resolve_antigravity_brain_dir;
@@ -33,10 +34,9 @@ pub enum ProviderScope {
 
 impl ProviderId {
     fn capabilities(self) -> ProviderCapabilities {
-        let supported = self == Self::Codex;
         ProviderCapabilities {
-            rate_limits: supported,
-            reasoning_tokens: supported,
+            rate_limits: true,
+            reasoning_tokens: self == Self::Codex,
         }
     }
 }
@@ -58,12 +58,24 @@ pub struct UsageTotals {
     total_tokens: u64,
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct RateLimitSnapshot {
-    used_percent: f64,
-    window_minutes: Option<u64>,
-    resets_at: Option<String>,
+    pub used_percent: f64,
+    pub window_minutes: Option<u64>,
+    pub resets_at: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub disabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RateLimitGroup {
+    pub provider: ProviderId,
+    pub id: String,
+    pub label: String,
+    pub five_hour: Option<RateLimitSnapshot>,
+    pub weekly: Option<RateLimitSnapshot>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,6 +116,8 @@ pub struct UsageOverview {
     capabilities: ProviderCapabilities,
     generated_at: String,
     sessions_dir: String,
+    #[serde(default)]
+    rate_limit_groups: Vec<RateLimitGroup>,
     latest_session: Option<SessionSummary>,
     latest_rate_limit_session: Option<SessionSummary>,
     sessions: Vec<SessionSummary>,
@@ -117,6 +131,7 @@ pub(crate) fn get_provider_overview<R: Runtime>(
     settings: &AppSettings,
     provider: ProviderScope,
     limit: usize,
+    force_quota_refresh: bool,
 ) -> Result<UsageOverview, String> {
     match provider {
         ProviderScope::All => {
@@ -129,7 +144,7 @@ pub(crate) fn get_provider_overview<R: Runtime>(
             }
             if let Ok(root) = settings::expand_home_path(settings.antigravity_root_path.trim()) {
                 if root.is_dir() && resolve_antigravity_brain_dir(&root).is_dir() {
-                    overviews.push(antigravity::get_overview(app, &root, limit));
+                    overviews.push(antigravity::get_overview(app, &root, limit, force_quota_refresh));
                 }
             }
             Ok(merge_provider_overviews(overviews, limit))
@@ -140,7 +155,7 @@ pub(crate) fn get_provider_overview<R: Runtime>(
         }
         ProviderScope::Antigravity => {
             let root = settings::expand_home_path(&settings.antigravity_root_path)?;
-            Ok(antigravity::get_overview(app, &root, limit))
+            Ok(antigravity::get_overview(app, &root, limit, force_quota_refresh))
         }
     }
 }
@@ -149,10 +164,12 @@ fn merge_provider_overviews(overviews: Vec<UsageOverview>, limit: usize) -> Usag
     let mut sessions = Vec::new();
     let mut daily_usage = BTreeMap::new();
     let mut sessions_dirs = Vec::new();
+    let mut rate_limit_groups = Vec::new();
 
     for overview in overviews {
         sessions_dirs.push(overview.sessions_dir);
         sessions.extend(overview.sessions);
+        rate_limit_groups.extend(overview.rate_limit_groups);
         for record in overview.daily_usage {
             add_daily_usage_record(&mut daily_usage, &record);
         }
@@ -161,7 +178,10 @@ fn merge_provider_overviews(overviews: Vec<UsageOverview>, limit: usize) -> Usag
     sessions.sort_by_cached_key(|session| {
         std::cmp::Reverse(DateTime::parse_from_rfc3339(&session.updated_at).ok())
     });
-    let latest_rate_limit_session = sessions.iter().find(|s| s.primary_rate_limit.is_some() || s.secondary_rate_limit.is_some()).cloned();
+    let latest_rate_limit_session = sessions
+        .iter()
+        .find(|s| s.primary_rate_limit.is_some() || s.secondary_rate_limit.is_some())
+        .cloned();
     sessions.truncate(limit);
 
     let mut totals = UsageTotals::default();
@@ -174,11 +194,12 @@ fn merge_provider_overviews(overviews: Vec<UsageOverview>, limit: usize) -> Usag
     UsageOverview {
         provider: ProviderScope::All,
         capabilities: ProviderCapabilities {
-            rate_limits: latest_rate_limit_session.is_some(),
+            rate_limits: !rate_limit_groups.is_empty() || latest_rate_limit_session.is_some(),
             reasoning_tokens: true,
         },
         generated_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
         sessions_dir: sessions_dirs.join(", "),
+        rate_limit_groups,
         latest_rate_limit_session,
         latest_session: sessions.first().cloned(),
         sessions,
@@ -193,8 +214,13 @@ pub(crate) fn format_tray_status(
     tray_metric_mode: TrayMetricMode,
     tray_presentation_mode: TrayPresentationMode,
 ) -> Option<String> {
-    if overview.provider != ProviderScope::Antigravity && tray_metric_mode != TrayMetricMode::Today {
-        return format_codex_tray_status(overview, tray_metric_mode);
+    if tray_metric_mode != TrayMetricMode::Today {
+        if let Some(status) = format_rate_limit_tray_status(overview, tray_metric_mode) {
+            return Some(status);
+        }
+        if overview.provider != ProviderScope::Antigravity {
+            return None;
+        }
     }
 
     let today = Local::now().format("%Y-%m-%d").to_string();
@@ -245,21 +271,89 @@ pub fn clamp_limit(limit: Option<usize>) -> usize {
 }
 
 fn remaining_percent(snapshot: Option<&RateLimitSnapshot>) -> Option<u64> {
-    snapshot.map(|value| (100_i64 - value.used_percent.round() as i64).max(0) as u64)
+    snapshot
+        .filter(|value| !value.disabled)
+        .map(|value| (100_i64 - value.used_percent.round() as i64).max(0) as u64)
 }
 
-fn format_codex_tray_status(
+fn select_tray_rate_limits(
+    overview: &UsageOverview,
+) -> (Option<&RateLimitSnapshot>, Option<&RateLimitSnapshot>) {
+    match overview.provider {
+        ProviderScope::Antigravity => {
+            let latest_model = overview
+                .latest_session
+                .as_ref()
+                .and_then(|session| session.model.as_deref());
+            if let Some(group) =
+                antigravity_quota::select_tray_group(&overview.rate_limit_groups, latest_model)
+            {
+                return (group.five_hour.as_ref(), group.weekly.as_ref());
+            }
+            (None, None)
+        }
+        ProviderScope::Codex => {
+            if let Some(group) = overview
+                .rate_limit_groups
+                .iter()
+                .find(|group| group.provider == ProviderId::Codex)
+            {
+                return (group.five_hour.as_ref(), group.weekly.as_ref());
+            }
+            let latest = overview.latest_rate_limit_session.as_ref();
+            (
+                latest.and_then(|session| session.primary_rate_limit.as_ref()),
+                latest.and_then(|session| session.secondary_rate_limit.as_ref()),
+            )
+        }
+        ProviderScope::All => {
+            if let Some(latest) = overview.latest_session.as_ref() {
+                if latest.provider == ProviderId::Antigravity {
+                    if let Some(group) = antigravity_quota::select_tray_group(
+                        &overview.rate_limit_groups,
+                        latest.model.as_deref(),
+                    ) {
+                        return (group.five_hour.as_ref(), group.weekly.as_ref());
+                    }
+                } else if let Some(group) = overview
+                    .rate_limit_groups
+                    .iter()
+                    .find(|group| group.provider == ProviderId::Codex)
+                {
+                    return (group.five_hour.as_ref(), group.weekly.as_ref());
+                }
+            }
+            if let Some(latest) = overview.latest_rate_limit_session.as_ref() {
+                return (
+                    latest.primary_rate_limit.as_ref(),
+                    latest.secondary_rate_limit.as_ref(),
+                );
+            }
+            if let Some(group) = overview.rate_limit_groups.first() {
+                return (group.five_hour.as_ref(), group.weekly.as_ref());
+            }
+            (None, None)
+        }
+    }
+}
+
+fn format_rate_limit_tray_status(
     overview: &UsageOverview,
     tray_metric_mode: TrayMetricMode,
 ) -> Option<String> {
-    let latest_session = overview.latest_rate_limit_session.as_ref();
-    let five_hour_remaining =
-        remaining_percent(latest_session.and_then(|session| session.primary_rate_limit.as_ref()));
-    let weekly_remaining =
-        remaining_percent(latest_session.and_then(|session| session.secondary_rate_limit.as_ref()));
+    let (primary, secondary) = select_tray_rate_limits(overview);
+    let five_hour_remaining = remaining_percent(primary);
+    let weekly_remaining = remaining_percent(secondary);
 
     match tray_metric_mode {
-        TrayMetricMode::FiveHour => five_hour_remaining.map(|value| format!("5H {value}")),
+        TrayMetricMode::FiveHour => five_hour_remaining
+            .map(|value| format!("5H {value}"))
+            .or_else(|| {
+                primary
+                    .is_some_and(|snapshot| snapshot.disabled)
+                    .then(|| weekly_remaining.map(|value| format!("W {value}")))
+                    .flatten()
+            }),
         TrayMetricMode::Weekly => weekly_remaining.map(|value| format!("W {value}")),
         TrayMetricMode::Both => {
             let parts = [
@@ -376,6 +470,17 @@ mod tests {
             capabilities: provider.capabilities(),
             generated_at: updated_at.into(),
             sessions_dir: "/tmp".into(),
+            rate_limit_groups: if provider == ProviderId::Codex {
+                vec![RateLimitGroup {
+                    provider: ProviderId::Codex,
+                    id: "codex".into(),
+                    label: "Codex".into(),
+                    five_hour: session.primary_rate_limit.clone(),
+                    weekly: session.secondary_rate_limit.clone(),
+                }]
+            } else {
+                Vec::new()
+            },
             latest_rate_limit_session: (provider == ProviderId::Codex).then(|| session.clone()),
             latest_session: Some(session.clone()),
             sessions: vec![session],
