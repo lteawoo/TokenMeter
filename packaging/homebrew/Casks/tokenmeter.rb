@@ -8,4 +8,11 @@ cask "tokenmeter" do
   homepage "https://github.com/lteawoo/TokenMeter"
 
   app "TokenMeter.app"
+
+  caveats <<~EOS
+    TokenMeter is ad-hoc signed and not notarized by Apple.
+    If macOS Gatekeeper blocks launch after install or upgrade, allow it once:
+      xattr -dr com.apple.quarantine "#{appdir}/TokenMeter.app"
+    Or try opening TokenMeter, open System Settings, select Privacy & Security, and click Open Anyway.
+  EOS
 end
