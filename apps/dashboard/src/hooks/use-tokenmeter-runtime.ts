@@ -239,6 +239,7 @@ export function useTokenMeterRuntime() {
           if (!cancelled) {
             persistedSettingsRef.current = payload;
             applySettings(payload);
+            setSettingsDraft(payload);
           }
         }
       } catch (requestError) {
@@ -458,7 +459,7 @@ export function useTokenMeterRuntime() {
   }, []);
 
   useEffect(() => {
-    if (isDesktopPanel || !openSettingsFromQuery) {
+    if (isDesktopPanel || !openSettingsFromQuery || !settingsLoaded) {
       return;
     }
 
@@ -467,7 +468,7 @@ export function useTokenMeterRuntime() {
     const url = new URL(window.location.href);
     url.searchParams.delete("settings");
     window.history.replaceState({}, "", url.toString());
-  }, [isDesktopPanel, openSettings, openSettingsFromQuery]);
+  }, [isDesktopPanel, openSettings, openSettingsFromQuery, settingsLoaded]);
 
   useEffect(() => {
     if (!settingsLoaded || !surfaceVisible) {

@@ -656,8 +656,8 @@ describe("App workspace scope selection", () => {
     getProviderOverviewMock.mockResolvedValue({ ...overview, sessions: [session], latestSession: session });
     render(<App />);
 
-    expectMetric(await screen.findByText("Weekly limit"), "100%");
-    expect(screen.queryByText("5h limit")).not.toBeInTheDocument();
+    expectMetric(await screen.findByText("Week"), "100%");
+    expect(screen.queryByText("5h")).not.toBeInTheDocument();
     const sessions = await openDashboardTab("Sessions");
     expect(sessions.getByRole("columnheader", { name: "Weekly usage" })).toBeVisible();
     expect(sessions.queryByRole("columnheader", { name: "5h usage" })).not.toBeInTheDocument();
@@ -670,8 +670,8 @@ describe("App workspace scope selection", () => {
     render(<App />);
 
     await screen.findByText("90%", { exact: true });
-    expectMetric(screen.getByText("5h limit"), "90%");
-    expectMetric(screen.getByText("Weekly limit"), "80%");
+    expectMetric(screen.getByText("5h"), "90%");
+    expectMetric(screen.getByText("Week"), "80%");
 
     const switcher = within(screen.getByRole("group", { name: "Provider" }));
     expect(switcher.getByRole("button", { name: "Codex", pressed: true })).toBeVisible();
@@ -735,8 +735,8 @@ describe("App workspace scope selection", () => {
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("all");
     expect(within(screen.getByRole("group", { name: "Provider" })).getByRole("button", { name: "All", pressed: true })).toBeVisible();
     expect(planLimits.getByRole("heading", { name: "Codex" })).toBeVisible();
-    expectMetric(planLimits.getByText("5h limit"), "90%");
-    expectMetric(planLimits.getByText("Weekly limit"), "80%");
+    expectMetric(planLimits.getByText("5h"), "90%");
+    expectMetric(planLimits.getByText("Week"), "80%");
     const recent = within(screen.getByRole("region", { name: "Recent sessions" }));
     expect(recent.getAllByText("Antigravity").length).toBeGreaterThan(0);
     expect(recent.getAllByText(/gemini-3.1-pro/)[0]).toBeVisible();
@@ -1050,6 +1050,32 @@ describe("App workspace scope selection", () => {
     expectMetric(screen.getByText("Week left"), "93%");
     expectMetric(screen.getByText("Gemini Models"), "5H 74% · W 93%");
     expectMetric(screen.getByText("Claude and GPT models"), "5H Disabled · W 0%");
+  });
+
+  it("waits for hydrated desktop settings before opening settings from the query string", async () => {
+    let resolveSettings!: (value: AppSettings) => void;
+    getRuntimeKindMock.mockReturnValue("desktop");
+    getAppSettingsMock.mockImplementationOnce(
+      () => new Promise<AppSettings>((resolve) => { resolveSettings = resolve; }),
+    );
+    window.history.replaceState({}, "", "/?view=dashboard&settings=1");
+    render(<App />);
+
+    expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
+
+    act(() => {
+      resolveSettings({
+        ...desktopSettings,
+        activeProvider: "all",
+        trayProvider: "all",
+        trayMetricMode: "both",
+        trayPresentationMode: "icon-and-text",
+      });
+    });
+
+    const settings = within(await screen.findByRole("dialog", { name: "Settings" }));
+    const source = within(settings.getByRole("group", { name: "Tray source" }));
+    expect(source.getByRole("radio", { name: "All", checked: true })).toBeVisible();
   });
 
   it("routes the panel settings button to dashboard settings and the primary action to the dashboard", async () => {
