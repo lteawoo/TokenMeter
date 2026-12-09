@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
+import { PlanLimitsSection } from "@/components/plan-limits-section";
 import { ToolComparison } from "@/components/tool-comparison";
 import { ReleaseStatusBadge } from "@/components/update-action-card";
 import { Badge } from "@/components/ui/badge";
@@ -42,7 +43,6 @@ import {
   formatModelLabel,
   formatNumber,
   formatPercent,
-  formatRateLimitSnapshotValue,
   formatSharePercent,
   formatTime,
   getProviderLabel,
@@ -150,7 +150,6 @@ export function DashboardView({
   const { activeProvider } = providerSwitcher;
 
   const isAll = overview?.provider === "all";
-  const showGroupLabel = isAll || rateLimitGroups.length > 1;
   const sessionLimitColumns = ([
     { key: "primaryRateLimit", label: "5h usage" },
     { key: "secondaryRateLimit", label: "Weekly usage" },
@@ -215,6 +214,7 @@ export function DashboardView({
                     onClick={() => onUsagePeriodChange(option.value)}>{option.label}</Button>)}
                 </div>
               </div>
+              <PlanLimitsSection groups={rateLimitGroups} />
               <ToolComparison key={JSON.stringify([activeProvider, workspaceSelector.selectedValue, usagePeriod])}
                 days={usageChartData} records={metrics.filteredDailyUsageRecords} scope={overview?.provider ?? activeProvider}
                 periodLabel={usagePeriod === "all" ? "All dates" : usagePeriod === "7d" ? "Last 7 days" : "Last 30 days"} />
@@ -637,22 +637,6 @@ export function DashboardView({
               </section>
             </TabsContent>
           </Tabs>
-          {rateLimitGroups.length > 0 && <footer className="flex flex-wrap gap-x-5 gap-y-2 border-t pt-2 text-xs text-muted-foreground">
-            {rateLimitGroups.flatMap((group) => {
-              const suffix = showGroupLabel ? ` (${group.label})` : "";
-              return ([
-                ["fiveHour", "5h plan limit", group.fiveHour],
-                ["weekly", "Weekly plan limit", group.weekly],
-              ] as const).map(([key, title, limit]) => limit && (
-                <div key={`${group.provider}:${group.id}:${key}`} className="flex gap-2">
-                  <span>{title}{suffix}</span>
-                  <strong>{formatRateLimitSnapshotValue(limit)}</strong>
-                  {!limit.disabled && " remaining"}
-                  {limit.resetsAt && <span>· resets {formatTime(limit.resetsAt)}</span>}
-                </div>
-              ));
-            })}
-          </footer>}
 
         </div>
         {settingsSheet}

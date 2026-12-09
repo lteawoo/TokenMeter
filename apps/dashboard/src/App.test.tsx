@@ -656,8 +656,8 @@ describe("App workspace scope selection", () => {
     getProviderOverviewMock.mockResolvedValue({ ...overview, sessions: [session], latestSession: session });
     render(<App />);
 
-    expectMetric(await screen.findByText("Weekly plan limit"), "100%");
-    expect(screen.queryByText("5h plan limit")).not.toBeInTheDocument();
+    expectMetric(await screen.findByText("Weekly limit"), "100%");
+    expect(screen.queryByText("5h limit")).not.toBeInTheDocument();
     const sessions = await openDashboardTab("Sessions");
     expect(sessions.getByRole("columnheader", { name: "Weekly usage" })).toBeVisible();
     expect(sessions.queryByRole("columnheader", { name: "5h usage" })).not.toBeInTheDocument();
@@ -670,8 +670,8 @@ describe("App workspace scope selection", () => {
     render(<App />);
 
     await screen.findByText("90%", { exact: true });
-    expectMetric(screen.getByText("5h plan limit"), "90%");
-    expectMetric(screen.getByText("Weekly plan limit"), "80%");
+    expectMetric(screen.getByText("5h limit"), "90%");
+    expectMetric(screen.getByText("Weekly limit"), "80%");
 
     const switcher = within(screen.getByRole("group", { name: "Provider" }));
     expect(switcher.getByRole("button", { name: "Codex", pressed: true })).toBeVisible();
@@ -679,8 +679,7 @@ describe("App workspace scope selection", () => {
 
     expect(switcher.getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
     expect(within(screen.getByRole("group", { name: "Provider" })).getByRole("button", { name: "Antigravity", pressed: true })).toBeVisible();
-    expect(screen.queryByText("5h plan limit")).not.toBeInTheDocument();
-    expect(screen.queryByText("Weekly plan limit")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Plan limits" })).not.toBeInTheDocument();
     expect(screen.queryByText("100%", { exact: true })).not.toBeInTheDocument();
 
     const sessions = await openDashboardTab("Sessions");
@@ -732,11 +731,12 @@ describe("App workspace scope selection", () => {
     await screen.findByText("90%");
     fireEvent.click(switcher.getByRole("button", { name: "All" }));
 
-    expect(await screen.findByText("5h plan limit (Codex)")).toBeVisible();
+    const planLimits = within(await screen.findByRole("region", { name: "Plan limits" }));
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("all");
     expect(within(screen.getByRole("group", { name: "Provider" })).getByRole("button", { name: "All", pressed: true })).toBeVisible();
-    expectMetric(screen.getByText("5h plan limit (Codex)"), "90%");
-    expectMetric(screen.getByText("Weekly plan limit (Codex)"), "80%");
+    expect(planLimits.getByRole("heading", { name: "Codex" })).toBeVisible();
+    expectMetric(planLimits.getByText("5h limit"), "90%");
+    expectMetric(planLimits.getByText("Weekly limit"), "80%");
     const recent = within(screen.getByRole("region", { name: "Recent sessions" }));
     expect(recent.getAllByText("Antigravity").length).toBeGreaterThan(0);
     expect(recent.getAllByText(/gemini-3.1-pro/)[0]).toBeVisible();
@@ -763,8 +763,7 @@ describe("App workspace scope selection", () => {
     fireEvent.click(otherOption);
     expect(mix.getByText("1,000 tokens · 100.0%")).toBeVisible();
     expect(mix.getByText("0 tokens · 0.0%")).toBeVisible();
-    expect(screen.queryByText("5h plan limit")).toBeNull();
-    expect(screen.queryByText("Weekly plan limit")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Plan limits" })).toBeNull();
 
     fireEvent.click(scope);
     fireEvent.click(await screen.findByRole("option", { name: /projects\/memeplate/ }));
@@ -1029,10 +1028,13 @@ describe("App workspace scope selection", () => {
     getProviderOverviewMock.mockResolvedValue(antigravityQuotaOverview);
 
     const { unmount } = render(<App />);
-    expectMetric(await screen.findByText("5h plan limit (Gemini Models)"), "74%");
-    expectMetric(screen.getByText("Weekly plan limit (Gemini Models)"), "93%");
-    expectMetric(screen.getByText("5h plan limit (Claude and GPT models)"), "Disabled");
-    expectMetric(screen.getByText("Weekly plan limit (Claude and GPT models)"), "0%");
+    const limits = within(await screen.findByRole("region", { name: "Plan limits" }));
+    expect(limits.getByRole("heading", { name: "Gemini Models" })).toBeVisible();
+    expect(limits.getByRole("progressbar", { name: "Gemini Models 5h limit" })).toHaveAttribute("aria-valuenow", "74");
+    expect(limits.getByRole("progressbar", { name: "Gemini Models Weekly limit" })).toHaveAttribute("aria-valuenow", "93");
+    expect(limits.getByRole("heading", { name: "Claude and GPT models" })).toBeVisible();
+    expect(limits.getByText("Disabled")).toBeVisible();
+    expect(limits.getByRole("progressbar", { name: "Claude and GPT models Weekly limit" })).toHaveAttribute("aria-valuenow", "0");
 
     act(() => {
       antigravityQuotaListener?.();
