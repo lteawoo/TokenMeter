@@ -7,6 +7,8 @@ cask "tokenmeter" do
   desc "Local-first desktop app for understanding Codex usage"
   homepage "https://github.com/lteawoo/TokenMeter"
 
+  depends_on :macos
+
   app "TokenMeter.app"
 
   caveats <<~EOS
