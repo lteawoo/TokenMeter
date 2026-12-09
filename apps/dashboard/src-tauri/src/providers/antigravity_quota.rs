@@ -535,7 +535,7 @@ mod tests {
         assert!(fetch_agy_quota_with_binary(&fail_script, Duration::from_secs(5)).is_err());
 
         let slow_script = dir.join("agy-slow");
-        fs::write(&slow_script, "#!/bin/sh\nsleep 5\n").unwrap();
+        fs::write(&slow_script, "#!/bin/sh\nexec sleep 5\n").unwrap();
         fs::set_permissions(&slow_script, fs::Permissions::from_mode(0o755)).unwrap();
         let timeout_err =
             fetch_agy_quota_with_binary(&slow_script, Duration::from_millis(150)).unwrap_err();

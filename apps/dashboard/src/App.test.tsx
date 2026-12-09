@@ -268,6 +268,7 @@ const sharedCodexSession = createSession({
 const sharedAntigravitySession: SessionSummary = {
   ...antigravitySession,
   id: sharedCodexSession.id,
+  filePath: "/tmp/shared-antigravity-session.jsonl",
   cwd: sharedWorkspace,
   updatedAt: "2026-03-22T08:39:00.000Z",
   totalUsage: createUsageTotals(3_000),

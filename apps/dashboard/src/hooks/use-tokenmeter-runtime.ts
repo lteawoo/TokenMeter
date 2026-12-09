@@ -106,6 +106,7 @@ export function useTokenMeterRuntime() {
         previousSettings.antigravityRootPath !== nextSettings.antigravityRootPath)
     ) {
       requestInFlightRef.current = null;
+      pendingQuotaReloadRef.current = false;
       overviewRef.current = null;
       setOverview(null);
       setError(null);
