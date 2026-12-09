@@ -11,7 +11,7 @@ import { getAppUpdateStatusLabel, shouldShowCompactUpdateCard } from "@/lib/app-
 import {
   formatCompactTokenNumber,
   formatModelLabel,
-  formatRateLimitRemainingPercent,
+  formatRateLimitSnapshotValue,
   type ScopedUsageMetrics,
 } from "@/lib/usage-metrics";
 
@@ -83,7 +83,8 @@ export function CompactPanelView({
   } = runtime;
   const {
     latest,
-    latestRateLimitSession,
+    rateLimitGroups,
+    primaryRateLimitGroup,
     todayDailyUsage,
     todayUsage,
     dailyAverage,
@@ -149,19 +150,36 @@ export function CompactPanelView({
         <div className="panel-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
           <div className="grid auto-cols-fr grid-flow-col gap-2">
             <CompactStatTile label="Today" value={formatCompactTokenNumber(todayUsage)} />
-            {latestRateLimitSession?.primaryRateLimit && (
+            {primaryRateLimitGroup?.fiveHour && (
               <CompactStatTile
                 label="5h left"
-                value={formatRateLimitRemainingPercent(latestRateLimitSession.primaryRateLimit.usedPercent)}
+                value={formatRateLimitSnapshotValue(primaryRateLimitGroup.fiveHour)}
               />
             )}
-            {latestRateLimitSession?.secondaryRateLimit && (
+            {primaryRateLimitGroup?.weekly && (
               <CompactStatTile
                 label="Week left"
-                value={formatRateLimitRemainingPercent(latestRateLimitSession.secondaryRateLimit.usedPercent)}
+                value={formatRateLimitSnapshotValue(primaryRateLimitGroup.weekly)}
               />
             )}
           </div>
+          {rateLimitGroups.length > 1 ? (
+            <div className="grid gap-1 border-y border-border/50 py-1.5">
+              {rateLimitGroups.map((group) => {
+                const parts = [
+                  group.fiveHour ? `5H ${formatRateLimitSnapshotValue(group.fiveHour)}` : null,
+                  group.weekly ? `W ${formatRateLimitSnapshotValue(group.weekly)}` : null,
+                ].filter(Boolean);
+                return (
+                  <CompactMetric
+                    key={`${group.provider}:${group.id}`}
+                    label={group.label}
+                    value={parts.join(" · ")}
+                  />
+                );
+              })}
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-2">
             <CompactStatTile
               label="Input today"

@@ -42,7 +42,7 @@ import {
   formatModelLabel,
   formatNumber,
   formatPercent,
-  formatRateLimitRemainingPercent,
+  formatRateLimitSnapshotValue,
   formatSharePercent,
   formatTime,
   getProviderLabel,
@@ -135,7 +135,7 @@ export function DashboardView({
   } = runtime;
   const {
     filteredSessions,
-    latestRateLimitSession,
+    rateLimitGroups,
     topSessionChartData,
   } = metrics;
   const {
@@ -150,7 +150,7 @@ export function DashboardView({
   const { activeProvider } = providerSwitcher;
 
   const isAll = overview?.provider === "all";
-  const rateLimitSuffix = isAll ? " (Codex)" : "";
+  const showGroupLabel = isAll || rateLimitGroups.length > 1;
   const sessionLimitColumns = ([
     { key: "primaryRateLimit", label: "5h usage" },
     { key: "secondaryRateLimit", label: "Weekly usage" },
@@ -637,14 +637,20 @@ export function DashboardView({
               </section>
             </TabsContent>
           </Tabs>
-          {latestRateLimitSession && <footer className="flex flex-wrap gap-5 border-t pt-2 text-xs text-muted-foreground">
-            {(["primaryRateLimit", "secondaryRateLimit"] as const).map(key => {
-              const limit = latestRateLimitSession[key];
-              return limit && <div key={key} className="flex gap-2">
-                <span>{key === "primaryRateLimit" ? "5h plan limit" : "Weekly plan limit"}{rateLimitSuffix}</span>
-                <strong>{formatRateLimitRemainingPercent(limit.usedPercent)}</strong> remaining
-                {limit.resetsAt && <span>· resets {formatTime(limit.resetsAt)}</span>}
-              </div>;
+          {rateLimitGroups.length > 0 && <footer className="flex flex-wrap gap-x-5 gap-y-2 border-t pt-2 text-xs text-muted-foreground">
+            {rateLimitGroups.flatMap((group) => {
+              const suffix = showGroupLabel ? ` (${group.label})` : "";
+              return ([
+                ["fiveHour", "5h plan limit", group.fiveHour],
+                ["weekly", "Weekly plan limit", group.weekly],
+              ] as const).map(([key, title, limit]) => limit && (
+                <div key={`${group.provider}:${group.id}:${key}`} className="flex gap-2">
+                  <span>{title}{suffix}</span>
+                  <strong>{formatRateLimitSnapshotValue(limit)}</strong>
+                  {!limit.disabled && " remaining"}
+                  {limit.resetsAt && <span>· resets {formatTime(limit.resetsAt)}</span>}
+                </div>
+              ));
             })}
           </footer>}
 

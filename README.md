@@ -122,6 +122,6 @@ This starts the local desktop runtime for development.
 
 - TokenMeter is a desktop application, not an externally hosted web app
 - The browser-based UI path exists for local development and debugging (`apps/dashboard/README.md`)
-- Antigravity tracking reads local `transcript.jsonl` and `conversation_summaries.db` files; plan rate-limit percentages are currently shown for Codex only
+- Antigravity tracking reads local `transcript.jsonl` and `conversation_summaries.db` files and fetches 5H and Weekly quota groups in the background via `agy usage --json` when the `agy` CLI is available
 - The Homebrew tap repository is `lteawoo/homebrew-tokenmeter`
 - Release planning and distribution details live in [docs/release-strategy.md](./docs/release-strategy.md)

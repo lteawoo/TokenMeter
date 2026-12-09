@@ -122,9 +122,6 @@ export function SettingsSheet({
     return null;
   }
 
-  const usesTodayOnly = settings.trayProvider === "antigravity";
-  const trayMetricMode = usesTodayOnly ? "today" : settings.trayMetricMode;
-
   return (
     <div
       className={
@@ -179,7 +176,6 @@ export function SettingsSheet({
             />
 
             <OptionGroup
-              description={usesTodayOnly ? "Antigravity reports token usage only." : undefined}
               legend="Tray metric"
               onChange={(trayMetricMode) =>
                 onChange({
@@ -187,11 +183,8 @@ export function SettingsSheet({
                   trayMetricMode,
                 })
               }
-              options={TRAY_METRIC_OPTIONS.map((option) => ({
-                ...option,
-                disabled: usesTodayOnly && option.value !== "today",
-              }))}
-              value={trayMetricMode}
+              options={TRAY_METRIC_OPTIONS}
+              value={settings.trayMetricMode}
             />
 
             <OptionGroup
@@ -282,7 +275,7 @@ export function SettingsSheet({
             <Button
               disabled={saving}
               onClick={() => {
-                void onSave({ ...settings, trayMetricMode });
+                void onSave(settings);
               }}
               type="button"
             >

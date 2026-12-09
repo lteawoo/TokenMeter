@@ -2,6 +2,8 @@ import type {
   DailyUsageSummary,
   ProviderId,
   ProviderScope,
+  RateLimitGroup,
+  RateLimitSnapshot,
   SessionSummary,
   UsageOverview,
 } from "@tokenmeter/core";
@@ -40,6 +42,16 @@ export function formatPercent(value: number) {
 
 export function formatRateLimitRemainingPercent(value: number | null | undefined) {
   return value == null ? "N/A" : `${Math.max(0, 100 - Math.round(value))}%`;
+}
+
+export function formatRateLimitSnapshotValue(snapshot: RateLimitSnapshot | null | undefined) {
+  if (!snapshot) {
+    return "N/A";
+  }
+  if (snapshot.disabled) {
+    return "Disabled";
+  }
+  return formatRateLimitRemainingPercent(snapshot.usedPercent);
 }
 
 export function formatSharePercent(value: number | null | undefined) {
@@ -148,6 +160,8 @@ export type ScopedUsageMetrics = {
   filteredSessions: SessionSummary[];
   latest: SessionSummary | null;
   latestRateLimitSession: SessionSummary | null;
+  rateLimitGroups: RateLimitGroup[];
+  primaryRateLimitGroup: RateLimitGroup | null;
   filteredDailyUsageRecords: DailyUsageSummary[];
   dailyChartData: DailyChartPoint[];
   todayDailyUsage: DailyChartPoint;
@@ -319,7 +333,55 @@ function getPeakDay(chartData: DailyChartPoint[], todayKey: string) {
   );
 }
 
+function selectPrimaryRateLimitGroup(
+  groups: RateLimitGroup[],
+  latestSession: SessionSummary | null,
+): RateLimitGroup | null {
+  if (groups.length === 0) {
+    return null;
+  }
+  if (groups.length === 1) {
+    return groups[0] ?? null;
+  }
+
+  const latestProvider = latestSession?.provider;
+  const providerGroups = latestProvider
+    ? groups.filter((group) => group.provider === latestProvider)
+    : groups;
+  const candidates = providerGroups.length > 0 ? providerGroups : groups;
+
+  if (candidates.length === 1) {
+    return candidates[0] ?? null;
+  }
+
+  const model = latestSession?.model?.toLowerCase() ?? "";
+  const preferThirdParty =
+    model.includes("claude") ||
+    model.includes("gpt") ||
+    model.startsWith("o1") ||
+    model.startsWith("o3") ||
+    model.startsWith("o4");
+
+  if (preferThirdParty) {
+    const match = candidates.find(
+      (group) => group.id === "3p" || group.label.toLowerCase().includes("claude"),
+    );
+    if (match) {
+      return match;
+    }
+  }
+
+  return (
+    candidates.find(
+      (group) => group.id === "gemini" || group.label.toLowerCase().includes("gemini"),
+    ) ??
+    candidates[0] ??
+    null
+  );
+}
+
 export function buildScopedUsageMetrics({
+  overviewRateLimitGroups,
   overviewRateLimitSession,
   sessions,
   dailyUsageRecords,
@@ -332,6 +394,7 @@ export function buildScopedUsageMetrics({
   workspaceSummaries: WorkspaceScopeSummary[];
   selectedWorkspace: string;
   todayKey: string;
+  overviewRateLimitGroups?: RateLimitGroup[];
   overviewRateLimitSession?: SessionSummary | null;
 }): ScopedUsageMetrics {
   const allWorkspaces = selectedWorkspace === ALL_WORKSPACES_VALUE;
@@ -346,6 +409,26 @@ export function buildScopedUsageMetrics({
   const latestRateLimitSession = limitSessionInScope ? overviewRateLimitSession : filteredSessions.find(
     (session) => session.primaryRateLimit || session.secondaryRateLimit,
   ) ?? latest;
+  const visibleProviders = new Set(filteredSessions.map((session) => session.provider));
+  const scopedGroups = (overviewRateLimitGroups ?? []).filter((group) =>
+    allWorkspaces || visibleProviders.size === 0 || visibleProviders.has(group.provider),
+  );
+  const rateLimitGroups: RateLimitGroup[] =
+    scopedGroups.length > 0
+      ? scopedGroups
+      : latestRateLimitSession &&
+          (latestRateLimitSession.primaryRateLimit || latestRateLimitSession.secondaryRateLimit)
+        ? [
+            {
+              provider: latestRateLimitSession.provider,
+              id: latestRateLimitSession.provider,
+              label: getProviderLabel(latestRateLimitSession.provider),
+              fiveHour: latestRateLimitSession.primaryRateLimit,
+              weekly: latestRateLimitSession.secondaryRateLimit,
+            },
+          ]
+        : [];
+  const primaryRateLimitGroup = selectPrimaryRateLimitGroup(rateLimitGroups, latest);
 
   const dailyChartData = aggregateDailyUsageForPeriod(filteredDailyUsageRecords, todayKey, "7d");
   const todayDailyUsage = dailyChartData.at(-1) ?? createEmptyDailyUsagePoint(todayKey);
@@ -388,6 +471,8 @@ export function buildScopedUsageMetrics({
     filteredSessions,
     latest,
     latestRateLimitSession,
+    rateLimitGroups,
+    primaryRateLimitGroup,
     filteredDailyUsageRecords,
     dailyChartData,
     todayDailyUsage,

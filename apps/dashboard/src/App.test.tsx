@@ -32,6 +32,7 @@ const getAppUpdateStateMock = vi.hoisted(() => vi.fn());
 const getDesktopWindowVisibilityMock = vi.hoisted(() => vi.fn());
 const getRuntimeKindMock = vi.hoisted(() => vi.fn());
 const getAppSettingsMock = vi.hoisted(() => vi.fn());
+const listenForAntigravityQuotaUpdatesMock = vi.hoisted(() => vi.fn());
 const listenForAppUpdateStateChangesMock = vi.hoisted(() => vi.fn());
 const listenForAppSettingsUpdatesMock = vi.hoisted(() => vi.fn());
 const listenForDesktopWindowVisibilityMock = vi.hoisted(() => vi.fn());
@@ -43,6 +44,7 @@ const saveAppSettingsMock = vi.hoisted(() => vi.fn());
 let settingsUpdateListener:
   | ((settings: AppSettings) => void)
   | null = null;
+let antigravityQuotaListener: (() => void) | null = null;
 let desktopWindowVisibilityListener:
   | ((visible: boolean) => void)
   | null = null;
@@ -55,6 +57,7 @@ vi.mock("@/lib/provider-overview", () => ({
   getDesktopWindowVisibility: getDesktopWindowVisibilityMock,
   getAppSettings: getAppSettingsMock,
   getRuntimeKind: getRuntimeKindMock,
+  listenForAntigravityQuotaUpdates: listenForAntigravityQuotaUpdatesMock,
   listenForAppUpdateStateChanges: listenForAppUpdateStateChangesMock,
   listenForAppSettingsUpdates: listenForAppSettingsUpdatesMock,
   listenForDesktopWindowVisibility: listenForDesktopWindowVisibilityMock,
@@ -343,6 +346,7 @@ describe("App workspace scope selection", () => {
     openExternalUrlMock.mockResolvedValue(undefined);
     saveAppSettingsMock.mockImplementation(async (settings) => settings);
     settingsUpdateListener = null;
+    antigravityQuotaListener = null;
     desktopWindowVisibilityListener = null;
     documentVisibilityState = "visible";
     Object.defineProperty(document, "visibilityState", {
@@ -353,6 +357,12 @@ describe("App workspace scope selection", () => {
       settingsUpdateListener = listener;
       return () => {
         settingsUpdateListener = null;
+      };
+    });
+    listenForAntigravityQuotaUpdatesMock.mockImplementation(async (listener) => {
+      antigravityQuotaListener = listener;
+      return () => {
+        antigravityQuotaListener = null;
       };
     });
     listenForAppUpdateStateChangesMock.mockImplementation(async (listener) => {
@@ -952,15 +962,11 @@ describe("App workspace scope selection", () => {
     expect(metric.getByRole("radio", { name: "Both", checked: true })).toBeEnabled();
 
     fireEvent.click(source.getByRole("radio", { name: label }));
-    if (trayProvider === "all") {
-      expect(metric.getByRole("radio", { name: "Both", checked: true })).toBeEnabled();
-      fireEvent.click(metric.getByRole("radio", { name: "Weekly" }));
-    } else {
-      expect(metric.getByRole("radio", { name: "Today", checked: true })).toBeEnabled();
-      for (const name of ["5H", "Weekly", "Both"]) {
-        expect(metric.getByRole("radio", { name })).toBeDisabled();
-      }
+    expect(metric.getByRole("radio", { name: "Both", checked: true })).toBeEnabled();
+    for (const name of ["5H", "Weekly", "Both", "Today"]) {
+      expect(metric.getByRole("radio", { name })).toBeEnabled();
     }
+    fireEvent.click(metric.getByRole("radio", { name: trayProvider === "all" ? "Weekly" : "5H" }));
     fireEvent.click(presentation.getByRole("radio", { name: presentationLabel }));
     fireEvent.click(settings.getByRole("button", { name: "Save settings" }));
 
@@ -969,11 +975,78 @@ describe("App workspace scope selection", () => {
         ...desktopSettings,
         activeProvider: "codex",
         trayProvider,
-        trayMetricMode: trayProvider === "all" ? "weekly" : "today",
+        trayMetricMode: trayProvider === "all" ? "weekly" : "five-hour",
         trayPresentationMode,
       });
     });
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("codex");
+  });
+
+  it("renders multi-group Antigravity plan limits in the dashboard footer and compact panel", async () => {
+    const antigravityQuotaOverview: UsageOverview = {
+      ...antigravityOverview,
+      capabilities: { rateLimits: true, reasoningTokens: false },
+      rateLimitGroups: [
+        {
+          provider: "antigravity",
+          id: "gemini",
+          label: "Gemini Models",
+          fiveHour: {
+            usedPercent: 26,
+            windowMinutes: 300,
+            resetsAt: "2026-12-09T21:21:20Z",
+          },
+          weekly: {
+            usedPercent: 7,
+            windowMinutes: 10080,
+            resetsAt: "2026-12-16T16:21:20Z",
+          },
+        },
+        {
+          provider: "antigravity",
+          id: "3p",
+          label: "Claude and GPT models",
+          fiveHour: {
+            usedPercent: 0,
+            windowMinutes: 300,
+            resetsAt: null,
+            disabled: true,
+          },
+          weekly: {
+            usedPercent: 100,
+            windowMinutes: 10080,
+            resetsAt: "2026-12-11T17:50:41Z",
+          },
+        },
+      ],
+    };
+    getRuntimeKindMock.mockReturnValue("desktop");
+    getAppSettingsMock.mockResolvedValue({
+      ...desktopSettings,
+      activeProvider: "antigravity",
+    });
+    getProviderOverviewMock.mockResolvedValue(antigravityQuotaOverview);
+
+    const { unmount } = render(<App />);
+    expectMetric(await screen.findByText("5h plan limit (Gemini Models)"), "74%");
+    expectMetric(screen.getByText("Weekly plan limit (Gemini Models)"), "93%");
+    expectMetric(screen.getByText("5h plan limit (Claude and GPT models)"), "Disabled");
+    expectMetric(screen.getByText("Weekly plan limit (Claude and GPT models)"), "0%");
+
+    act(() => {
+      antigravityQuotaListener?.();
+    });
+    await waitFor(() => {
+      expect(getProviderOverviewMock).toHaveBeenCalledTimes(2);
+    });
+    unmount();
+
+    window.history.replaceState({}, "", "/?view=panel");
+    render(<App />);
+    expectMetric(await screen.findByText("5h left"), "74%");
+    expectMetric(screen.getByText("Week left"), "93%");
+    expectMetric(screen.getByText("Gemini Models"), "5H 74% · W 93%");
+    expectMetric(screen.getByText("Claude and GPT models"), "5H Disabled · W 0%");
   });
 
   it("routes the panel settings button to dashboard settings and the primary action to the dashboard", async () => {
