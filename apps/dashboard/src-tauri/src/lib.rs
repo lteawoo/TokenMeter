@@ -289,9 +289,8 @@ pub(crate) fn sync_tray_status<R: Runtime>(
     let rendered_multi_provider = false;
 
     if rendered_multi_provider {
-        tray.set_icon(None)?;
         #[cfg(target_os = "macos")]
-        macos_status_button::set_multi_provider_title(&tray, &segments)?;
+        macos_status_button::set_multi_provider_image(&tray, &segments)?;
     } else {
         tray.set_icon(show_icon.then(|| tray_icons::tray_icon_for_scope(tray_provider)))?;
         if show_icon {
