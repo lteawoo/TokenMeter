@@ -1,6 +1,6 @@
 [package]
 name = "tokenmeter"
-version = "0.5.0"
+version = "0.6.0"
 description = "Local-first desktop app for understanding Codex usage on your machine"
 authors = ["Taeu <lteawoo@naver.com>"]
 license = "MIT"

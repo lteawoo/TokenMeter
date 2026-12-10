@@ -46,7 +46,7 @@ To pin a release or change the destination directory, set `TOKENMETER_VERSION` o
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lteawoo/TokenMeter/master/install.sh \
-  | TOKENMETER_VERSION=0.5.0 TOKENMETER_INSTALL_DIR="$HOME/Applications" sh
+  | TOKENMETER_VERSION=0.6.0 TOKENMETER_INSTALL_DIR="$HOME/Applications" sh
 ```
 
 ### Homebrew Tap
@@ -86,7 +86,7 @@ Browser downloads also receive `com.apple.quarantine`, so use the same `xattr` o
 
 Current release artifact:
 
-- `TokenMeter_0.5.0_aarch64.dmg`
+- `TokenMeter_0.6.0_aarch64.dmg`
 - Apple Silicon macOS build
 
 ### Build From Source
