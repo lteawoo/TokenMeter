@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { ArrowRight, RefreshCw, Settings } from "lucide-react";
 
+import { PlanLimitsSection } from "@/components/plan-limits-section";
 import { ProviderSwitcher } from "@/components/provider-switcher";
 import { APP_VERSION_LABEL, UpdateActionCard } from "@/components/update-action-card";
 import { Button } from "@/components/ui/button";
@@ -11,7 +12,6 @@ import { getAppUpdateStatusLabel, shouldShowCompactUpdateCard } from "@/lib/app-
 import {
   formatCompactTokenNumber,
   formatModelLabel,
-  formatRateLimitRemainingPercent,
   type ScopedUsageMetrics,
 } from "@/lib/usage-metrics";
 
@@ -83,7 +83,7 @@ export function CompactPanelView({
   } = runtime;
   const {
     latest,
-    latestRateLimitSession,
+    rateLimitGroups,
     todayDailyUsage,
     todayUsage,
     dailyAverage,
@@ -147,22 +147,8 @@ export function CompactPanelView({
         <ProviderSwitcher {...providerSwitcher} />
 
         <div className="panel-scroll flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-          <div className="grid auto-cols-fr grid-flow-col gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <CompactStatTile label="Today" value={formatCompactTokenNumber(todayUsage)} />
-            {latestRateLimitSession?.primaryRateLimit && (
-              <CompactStatTile
-                label="5h left"
-                value={formatRateLimitRemainingPercent(latestRateLimitSession.primaryRateLimit.usedPercent)}
-              />
-            )}
-            {latestRateLimitSession?.secondaryRateLimit && (
-              <CompactStatTile
-                label="Week left"
-                value={formatRateLimitRemainingPercent(latestRateLimitSession.secondaryRateLimit.usedPercent)}
-              />
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-2">
             <CompactStatTile
               label="Input today"
               value={formatCompactTokenNumber(todayDailyUsage.inputTokens)}
@@ -172,6 +158,8 @@ export function CompactPanelView({
               value={formatCompactTokenNumber(todayDailyUsage.outputTokens)}
             />
           </div>
+
+          <PlanLimitsSection compact groups={rateLimitGroups} />
 
           {compactUpdateCardVisible ? (
             <UpdateActionCard {...updateAction} compact />

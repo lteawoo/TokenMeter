@@ -9,6 +9,7 @@ const TAURI_READY_TIMEOUT_MS = 5_000;
 const TAURI_READY_POLL_MS = 25;
 const DESKTOP_WINDOW_VISIBILITY_EVENT = "desktop-window-visibility-changed";
 const APP_UPDATE_STATE_EVENT = "app-update-state-changed";
+const ANTIGRAVITY_QUOTA_UPDATED_EVENT = "antigravity-quota-updated";
 
 type DesktopWindowVisibilityPayload = {
   view: DesktopWindowView;
@@ -50,9 +51,17 @@ async function getDesktopInvoke() {
   return invoke;
 }
 
-export async function getProviderOverview(provider: ProviderScope, limit = DEFAULT_LIMIT) {
+export async function getProviderOverview(
+  provider: ProviderScope,
+  limit = DEFAULT_LIMIT,
+  forceQuotaRefresh = false,
+) {
   if (isDesktopRuntime()) {
-    return invokeDesktop<UsageOverview>("get_provider_overview", { provider, limit });
+    return invokeDesktop<UsageOverview>("get_provider_overview", {
+      provider,
+      limit,
+      forceQuotaRefresh,
+    });
   }
 
   const response = await fetch(`/api/providers/${provider}/overview?limit=${limit}`);
@@ -204,6 +213,19 @@ export async function listenForAppUpdateStateChanges(
   const { listen } = await import("@tauri-apps/api/event");
   const unlisten = await listen<AppUpdateState>(APP_UPDATE_STATE_EVENT, (event) => {
     onUpdate(event.payload);
+  });
+
+  return unlisten;
+}
+
+export async function listenForAntigravityQuotaUpdates(onUpdate: () => void) {
+  if (!isDesktopRuntime()) {
+    return () => {};
+  }
+
+  const { listen } = await import("@tauri-apps/api/event");
+  const unlisten = await listen(ANTIGRAVITY_QUOTA_UPDATED_EVENT, () => {
+    onUpdate();
   });
 
   return unlisten;

@@ -17,6 +17,7 @@ import {
   getAppSettings,
   getDesktopWindowVisibility,
   getRuntimeKind,
+  listenForAntigravityQuotaUpdates,
   listenForAppUpdateStateChanges,
   listenForAppSettingsUpdates,
   listenForDesktopWindowVisibility,
@@ -84,6 +85,7 @@ export function useTokenMeterRuntime() {
   const [documentVisible, setDocumentVisible] = useState(() => isDocumentVisible());
   const overviewRef = useRef<UsageOverview | null>(null);
   const requestInFlightRef = useRef<symbol | null>(null);
+  const pendingQuotaReloadRef = useRef(false);
   const settingsRef = useRef<AppSettings>(DEFAULT_APP_SETTINGS);
   const persistedSettingsRef = useRef<AppSettings>(DEFAULT_APP_SETTINGS);
   const pendingSettingsSaveRef = useRef<Promise<AppSettings> | null>(null);
@@ -104,6 +106,7 @@ export function useTokenMeterRuntime() {
         previousSettings.antigravityRootPath !== nextSettings.antigravityRootPath)
     ) {
       requestInFlightRef.current = null;
+      pendingQuotaReloadRef.current = false;
       overviewRef.current = null;
       setOverview(null);
       setError(null);
@@ -236,6 +239,7 @@ export function useTokenMeterRuntime() {
           if (!cancelled) {
             persistedSettingsRef.current = payload;
             applySettings(payload);
+            setSettingsDraft(payload);
           }
         }
       } catch (requestError) {
@@ -259,7 +263,7 @@ export function useTokenMeterRuntime() {
     };
   }, [applySettings, isDesktop]);
 
-  const loadOverview = useCallback(async () => {
+  const loadOverview = useCallback(async (forceQuotaRefresh = false) => {
     if (requestInFlightRef.current !== null) {
       return;
     }
@@ -275,7 +279,9 @@ export function useTokenMeterRuntime() {
     }
 
     try {
-      const payload = await getProviderOverview(provider);
+      const payload = forceQuotaRefresh
+        ? await getProviderOverview(provider, undefined, true)
+        : await getProviderOverview(provider);
       if (requestInFlightRef.current === request) {
         overviewRef.current = payload;
         setOverview(payload);
@@ -301,6 +307,10 @@ export function useTokenMeterRuntime() {
         requestInFlightRef.current = null;
         setOverviewPending(false);
         setLoading(false);
+        if (pendingQuotaReloadRef.current) {
+          pendingQuotaReloadRef.current = false;
+          void loadOverview(false);
+        }
       }
     }
   }, []);
@@ -341,7 +351,7 @@ export function useTokenMeterRuntime() {
     }
 
     setManualRefreshFeedback(true);
-    await loadOverview();
+    await loadOverview(true);
 
     manualRefreshTimerRef.current = window.setTimeout(() => {
       setManualRefreshFeedback(false);
@@ -449,7 +459,7 @@ export function useTokenMeterRuntime() {
   }, []);
 
   useEffect(() => {
-    if (isDesktopPanel || !openSettingsFromQuery) {
+    if (isDesktopPanel || !openSettingsFromQuery || !settingsLoaded) {
       return;
     }
 
@@ -458,7 +468,7 @@ export function useTokenMeterRuntime() {
     const url = new URL(window.location.href);
     url.searchParams.delete("settings");
     window.history.replaceState({}, "", url.toString());
-  }, [isDesktopPanel, openSettings, openSettingsFromQuery]);
+  }, [isDesktopPanel, openSettings, openSettingsFromQuery, settingsLoaded]);
 
   useEffect(() => {
     if (!settingsLoaded || !surfaceVisible) {
@@ -477,6 +487,37 @@ export function useTokenMeterRuntime() {
       window.clearInterval(intervalId);
     };
   }, [activeProvider, activeCodexRoot, activeAntigravityRoot, isDesktopPanel, loadOverview, settingsLoaded, surfaceVisible]);
+
+  useEffect(() => {
+    if (!isDesktop || !settingsLoaded || !surfaceVisible) {
+      return;
+    }
+
+    let cancelled = false;
+    let detach: (() => void) | undefined;
+
+    void listenForAntigravityQuotaUpdates(() => {
+      if (!cancelled && settingsRef.current.activeProvider !== "codex") {
+        if (requestInFlightRef.current !== null) {
+          pendingQuotaReloadRef.current = true;
+        } else {
+          void loadOverview(false);
+        }
+      }
+    }).then((unlisten) => {
+      if (cancelled) {
+        unlisten();
+        return;
+      }
+
+      detach = unlisten;
+    });
+
+    return () => {
+      cancelled = true;
+      detach?.();
+    };
+  }, [isDesktop, loadOverview, settingsLoaded, surfaceVisible]);
 
   const handleSaveSettings = useCallback(
     async (nextSettings: AppSettings) => {

@@ -160,6 +160,18 @@ if [ -n "$BACKUP_APP" ] && [ -e "$BACKUP_APP" ]; then
   BACKUP_APP=""
 fi
 
+touch "$TARGET_APP" 2>/dev/null || true
+RESOLVED_INSTALL_DIR=$(CDPATH='' cd -- "$INSTALL_DIR" && pwd)
+if [ "$RESOLVED_INSTALL_DIR" = "/Applications" ] || [ "$RESOLVED_INSTALL_DIR" = "$HOME/Applications" ]; then
+  LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+  if [ -x "$LSREGISTER" ]; then
+    "$LSREGISTER" -f "$TARGET_APP" >/dev/null 2>&1 || true
+  fi
+  if command -v mdimport >/dev/null 2>&1; then
+    mdimport "$TARGET_APP" >/dev/null 2>&1 || true
+  fi
+fi
+
 printf 'Installed TokenMeter %s to %s\n' "$TAG_NAME" "$TARGET_APP"
 if [ "$WAS_REPLACED" -eq 1 ] && pgrep -x tokenmeter >/dev/null 2>&1; then
   printf 'TokenMeter is currently running. Quit and reopen it to use %s.\n' "$TAG_NAME"

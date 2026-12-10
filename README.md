@@ -46,7 +46,7 @@ To pin a release or change the destination directory, set `TOKENMETER_VERSION` o
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/lteawoo/TokenMeter/master/install.sh \
-  | TOKENMETER_VERSION=0.4.1 TOKENMETER_INSTALL_DIR="$HOME/Applications" sh
+  | TOKENMETER_VERSION=0.5.0 TOKENMETER_INSTALL_DIR="$HOME/Applications" sh
 ```
 
 ### Homebrew Tap
@@ -91,7 +91,7 @@ Browser downloads also receive `com.apple.quarantine`, so use the same `xattr` o
 
 Current release artifact:
 
-- `TokenMeter_0.4.1_aarch64.dmg`
+- `TokenMeter_0.5.0_aarch64.dmg`
 - Apple Silicon macOS build
 
 ### Build From Source
@@ -122,6 +122,6 @@ This starts the local desktop runtime for development.
 
 - TokenMeter is a desktop application, not an externally hosted web app
 - The browser-based UI path exists for local development and debugging (`apps/dashboard/README.md`)
-- Antigravity tracking reads local `transcript.jsonl` and `conversation_summaries.db` files; plan rate-limit percentages are currently shown for Codex only
+- Antigravity tracking reads local `transcript.jsonl` and `conversation_summaries.db` files and fetches 5H and Weekly quota groups in the background via `agy usage --json` when the `agy` CLI is available
 - The Homebrew tap repository is `lteawoo/homebrew-tokenmeter`
 - Release planning and distribution details live in [docs/release-strategy.md](./docs/release-strategy.md)

@@ -1,64 +1,28 @@
 use tauri::image::Image;
 
-use crate::providers::ProviderScope;
+use crate::providers::{ProviderId, ProviderScope};
 
-const SIZE: u32 = 36;
-const SAMPLES: u32 = 4;
+const TRAY_ALL_PNG: &[u8] = include_bytes!("../icons/tray-all.png");
+const TRAY_CODEX_PNG: &[u8] = include_bytes!("../icons/tray-codex.png");
+const TRAY_ANTIGRAVITY_PNG: &[u8] = include_bytes!("../icons/tray-antigravity.png");
+
+#[cfg(target_os = "macos")]
+pub(crate) fn tray_png_bytes_for_provider(provider: ProviderId) -> &'static [u8] {
+    match provider {
+        ProviderId::Codex => TRAY_CODEX_PNG,
+        ProviderId::Antigravity => TRAY_ANTIGRAVITY_PNG,
+    }
+}
 
 pub(crate) fn tray_icon_for_scope(scope: ProviderScope) -> Image<'static> {
-    let mut rgba = vec![0; (SIZE * SIZE * 4) as usize];
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let mut covered = 0;
-            for sy in 0..SAMPLES {
-                for sx in 0..SAMPLES {
-                    let point = (
-                        x as f32 + (sx as f32 + 0.5) / SAMPLES as f32,
-                        y as f32 + (sy as f32 + 0.5) / SAMPLES as f32,
-                    );
-                    covered += u32::from(contains(scope, point));
-                }
-            }
-            rgba[((y * SIZE + x) * 4 + 3) as usize] = (covered * 255 / (SAMPLES * SAMPLES)) as u8;
-        }
-    }
-    Image::new_owned(rgba, SIZE, SIZE)
-}
-
-type Point = (f32, f32);
-
-fn stroke(point: Point, start: Point, end: Point, radius: f32) -> bool {
-    let (dx, dy) = (end.0 - start.0, end.1 - start.1);
-    let (x, y) = (point.0 - start.0, point.1 - start.1);
-    let t = ((x * dx + y * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-    (x - t * dx).hypot(y - t * dy) <= radius
-}
-
-fn contains(scope: ProviderScope, point: Point) -> bool {
-    let (x, y) = (point.0 - 18.0, point.1 - 18.0);
-    match scope {
-        ProviderScope::All => {
-            let meter_y = y - 4.0;
-            let arc = (x.hypot(meter_y) - 11.0).abs() <= 1.7 && meter_y <= 2.0;
-            arc || stroke(point, (18.0, 22.0), (23.5, 15.5), 1.6) || x.hypot(meter_y) <= 2.5
-        }
-        ProviderScope::Codex => {
-            let (dx, dy) = (x.abs() - 7.5, y.abs() - 6.0);
-            let rounded_box = dx.max(0.0).hypot(dy.max(0.0)) + dx.max(dy).min(0.0) - 4.0;
-            rounded_box.abs() <= 1.6
-                || stroke(point, (12.0, 14.5), (16.0, 18.0), 1.25)
-                || stroke(point, (16.0, 18.0), (12.0, 21.5), 1.25)
-                || stroke(point, (19.5, 21.5), (24.0, 21.5), 1.25)
-        }
-        ProviderScope::Antigravity => {
-            let long_axis = 0.866 * x - 0.5 * y;
-            let short_axis = 0.5 * x + 0.866 * y;
-            let outer = (long_axis / 14.0).powi(2) + (short_axis / 6.2).powi(2);
-            let inner = (long_axis / 11.4).powi(2) + (short_axis / 3.6).powi(2);
-            let star = (x.abs() / 6.3).sqrt() + (y.abs() / 8.6).sqrt() <= 1.0;
-            star || (outer <= 1.0 && inner >= 1.0)
-        }
-    }
+    let bytes = match scope {
+        ProviderScope::All => TRAY_ALL_PNG,
+        ProviderScope::Codex => TRAY_CODEX_PNG,
+        ProviderScope::Antigravity => TRAY_ANTIGRAVITY_PNG,
+    };
+    Image::from_bytes(bytes)
+        .expect("embedded tray icon PNG should decode")
+        .to_owned()
 }
 
 #[cfg(test)]

@@ -12,8 +12,9 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, Runtime, Url};
 
 use super::{
-    add_daily_usage_record, add_usage, add_usage_value, modified_unix_ms, DailyUsageSummary,
-    ProviderId, ProviderScope, SessionSummary, UsageOverview, UsageTotals,
+    add_daily_usage_record, add_usage, add_usage_value, antigravity_quota, modified_unix_ms,
+    DailyUsageSummary, ProviderCapabilities, ProviderId, ProviderScope, RateLimitGroup,
+    SessionSummary, UsageOverview, UsageTotals,
 };
 
 const TRANSCRIPT_NAME: &str = "transcript.jsonl";
@@ -261,6 +262,7 @@ fn overview_from_root(
     cache_path: Option<&Path>,
     limit: usize,
     now: DateTime<Utc>,
+    rate_limit_groups: Vec<RateLimitGroup>,
 ) -> UsageOverview {
     let brain_dir = resolve_antigravity_brain_dir(root);
     let data_dir = if brain_dir == root {
@@ -388,9 +390,13 @@ fn overview_from_root(
 
     UsageOverview {
         provider: ProviderScope::Antigravity,
-        capabilities: ProviderId::Antigravity.capabilities(),
+        capabilities: ProviderCapabilities {
+            rate_limits: !rate_limit_groups.is_empty(),
+            reasoning_tokens: false,
+        },
         generated_at: now.to_rfc3339_opts(SecondsFormat::Secs, true),
         sessions_dir: brain_dir.display().to_string(),
+        rate_limit_groups,
         latest_rate_limit_session: None,
         latest_session: sessions.first().cloned(),
         sessions,
@@ -404,6 +410,7 @@ pub(super) fn get_overview<R: Runtime>(
     app: &AppHandle<R>,
     root: &Path,
     limit: usize,
+    force_quota_refresh: bool,
 ) -> UsageOverview {
     let cache_path = app
         .path()
@@ -411,7 +418,9 @@ pub(super) fn get_overview<R: Runtime>(
         .or_else(|_| app.path().app_config_dir())
         .ok()
         .map(|dir| dir.join(CACHE_FILE_NAME));
-    overview_from_root(root, cache_path.as_deref(), limit, Utc::now())
+    let rate_limit_groups =
+        antigravity_quota::get_cached_groups_and_maybe_refresh(app, force_quota_refresh);
+    overview_from_root(root, cache_path.as_deref(), limit, Utc::now(), rate_limit_groups)
 }
 
 #[cfg(test)]
@@ -520,7 +529,7 @@ mod tests {
         )
         .unwrap();
 
-        let overview = overview_from_root(&fixture.0.join("brain"), None, 12, Utc::now());
+        let overview = overview_from_root(&fixture.0.join("brain"), None, 12, Utc::now(), Vec::new());
         let session = &overview.sessions[0];
         assert_eq!(session.cwd.as_deref(), Some("/tmp/My workspace 작업"));
         assert_eq!(session.model.as_deref(), Some("gemini"));
@@ -562,7 +571,7 @@ mod tests {
             )
             .unwrap();
         }
-        let overview = overview_from_root(&fixture.0, None, 1, Utc::now());
+        let overview = overview_from_root(&fixture.0, None, 1, Utc::now(), Vec::new());
         assert_eq!(overview.sessions.len(), 1);
         let root = &overview.sessions[0];
         assert_eq!(root.id, "root");
@@ -587,7 +596,7 @@ mod tests {
             "INSERT INTO conversation_summaries VALUES ('a', NULL, 'b', NULL), ('b', NULL, 'a', NULL);",
         ).unwrap();
 
-        let overview = overview_from_root(&fixture.0, None, 12, Utc::now());
+        let overview = overview_from_root(&fixture.0, None, 12, Utc::now(), Vec::new());
         assert_eq!(overview.sessions.len(), 2);
         assert_eq!(overview.totals.total_tokens, 3);
     }
@@ -602,7 +611,7 @@ mod tests {
             .format("%Y-%m-%d")
             .to_string();
         let cache_path = fixture.0.join(CACHE_FILE_NAME);
-        let overview = overview_from_root(&fixture.0, Some(&cache_path), 12, modified);
+        let overview = overview_from_root(&fixture.0, Some(&cache_path), 12, modified, Vec::new());
         assert_eq!(overview.sessions[0].status, "active");
         assert!(overview.sessions[0].cwd.is_none());
         assert_eq!(overview.daily_usage[0].date, date);
@@ -614,6 +623,7 @@ mod tests {
             Some(&cache_path),
             12,
             modified + Duration::minutes(15),
+            Vec::new(),
         );
         assert_eq!(later.sessions[0].status, "idle");
         assert!(!fixture.0.join("conversation_summaries.db").exists());
@@ -625,7 +635,7 @@ mod tests {
         let path = fixture.write_transcript("root", &[step(&local_timestamp(10, 1), 1, 0, 0)]);
         let cache_path = fixture.0.join(CACHE_FILE_NAME);
         let now = Utc::now();
-        let first = overview_from_root(&fixture.0, Some(&cache_path), 12, now);
+        let first = overview_from_root(&fixture.0, Some(&cache_path), 12, now, Vec::new());
         assert_eq!(first.totals.total_tokens, 1);
         assert_eq!(first.sessions[0].status, "idle");
 
@@ -651,13 +661,13 @@ mod tests {
             "INSERT INTO conversation_summaries VALUES ('root', '[\"file:///tmp/work\"]', '', 'CASCADE_RUN_STATUS_RUNNING');",
         ).unwrap();
 
-        let hit = overview_from_root(&fixture.0, Some(&cache_path), 12, now);
+        let hit = overview_from_root(&fixture.0, Some(&cache_path), 12, now, Vec::new());
         assert_eq!(hit.totals.total_tokens, 99);
         assert_eq!(hit.sessions[0].status, "active");
         assert_eq!(hit.daily_usage[0].cwd.as_deref(), Some("/tmp/work"));
 
         fixture.write_transcript("root", &[step(&local_timestamp(10, 1), 444, 0, 0)]);
-        let changed = overview_from_root(&fixture.0, Some(&cache_path), 12, now);
+        let changed = overview_from_root(&fixture.0, Some(&cache_path), 12, now, Vec::new());
         assert_eq!(changed.totals.total_tokens, 444);
         assert_eq!(
             load_cache(Some(&cache_path))[&path]
@@ -687,11 +697,83 @@ mod tests {
         ] {
             fixture.write_transcript("first", &[step(&today, total / 2, 0, 0)]);
             fixture.write_transcript("second", &[step(&today, total / 2, 0, 0)]);
-            let overview = overview_from_root(&fixture.0, None, 1, now);
+            let overview = overview_from_root(&fixture.0, None, 1, now, Vec::new());
             assert_eq!(
                 format_tray_status(&overview, TrayMetricMode::Weekly, TrayPresentationMode::TextOnly).as_deref(),
                 Some(expected)
             );
         }
+    }
+
+    #[test]
+    fn tray_formats_antigravity_rate_limits_by_active_model_group_and_handles_disabled_5h() {
+        let fixture = Fixture::new();
+        let now = Utc::now();
+        let today = now.to_rfc3339();
+        let groups = vec![
+            RateLimitGroup {
+                provider: ProviderId::Antigravity,
+                id: "gemini".into(),
+                label: "Gemini Models".into(),
+                five_hour: Some(crate::providers::RateLimitSnapshot {
+                    used_percent: 26.0,
+                    window_minutes: Some(300),
+                    resets_at: None,
+                    disabled: false,
+                }),
+                weekly: Some(crate::providers::RateLimitSnapshot {
+                    used_percent: 7.0,
+                    window_minutes: Some(10_080),
+                    resets_at: None,
+                    disabled: false,
+                }),
+            },
+            RateLimitGroup {
+                provider: ProviderId::Antigravity,
+                id: "3p".into(),
+                label: "Claude and GPT models".into(),
+                five_hour: Some(crate::providers::RateLimitSnapshot {
+                    used_percent: 0.0,
+                    window_minutes: Some(300),
+                    resets_at: None,
+                    disabled: true,
+                }),
+                weekly: Some(crate::providers::RateLimitSnapshot {
+                    used_percent: 100.0,
+                    window_minutes: Some(10_080),
+                    resets_at: None,
+                    disabled: false,
+                }),
+            },
+        ];
+
+        fixture.write_transcript("gem", &[step(&today, 100, 0, 0)]);
+        let gemini_overview = overview_from_root(&fixture.0, None, 12, now, groups.clone());
+        assert!(gemini_overview.capabilities.rate_limits);
+        assert_eq!(
+            format_tray_status(&gemini_overview, TrayMetricMode::Both, TrayPresentationMode::IconAndText).as_deref(),
+            Some("5H 74 W 93")
+        );
+
+        fixture.write_transcript(
+            "claude",
+            &[json!({
+                "type": "PLANNER_RESPONSE",
+                "created_at": (now + Duration::seconds(10)).to_rfc3339(),
+                "input_tokens": 100,
+                "cache_read_tokens": 0,
+                "output_tokens": 0,
+                "model": "Claude Opus 5.5",
+            })],
+        );
+        let claude_overview = overview_from_root(&fixture.0, None, 12, now, groups);
+        assert_eq!(
+            format_tray_status(&claude_overview, TrayMetricMode::FiveHour, TrayPresentationMode::IconAndText).as_deref(),
+            Some("W 0")
+        );
+        assert_eq!(
+            format_tray_status(&claude_overview, TrayMetricMode::Both, TrayPresentationMode::IconAndText).as_deref(),
+            Some("W 0")
+        );
     }
 }

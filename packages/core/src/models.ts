@@ -8,7 +8,7 @@ export type ProviderCapabilities = {
 
 export const PROVIDER_CAPABILITIES: Record<ProviderId, ProviderCapabilities> = {
   codex: { rateLimits: true, reasoningTokens: true },
-  antigravity: { rateLimits: false, reasoningTokens: false },
+  antigravity: { rateLimits: true, reasoningTokens: false },
 };
 
 export function isProviderId(value: string): value is ProviderId {
@@ -31,6 +31,15 @@ export type RateLimitSnapshot = {
   usedPercent: number;
   windowMinutes: number | null;
   resetsAt: string | null;
+  disabled?: boolean;
+};
+
+export type RateLimitGroup = {
+  provider: ProviderId;
+  id: string;
+  label: string;
+  fiveHour: RateLimitSnapshot | null;
+  weekly: RateLimitSnapshot | null;
 };
 
 export type SessionSummary = {
@@ -64,6 +73,7 @@ export type UsageOverview = {
   capabilities: ProviderCapabilities;
   generatedAt: string;
   sessionsDir: string;
+  rateLimitGroups?: RateLimitGroup[];
   latestRateLimitSession?: SessionSummary | null;
   latestSession: SessionSummary | null;
   sessions: SessionSummary[];

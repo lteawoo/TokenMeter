@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
+import { PlanLimitsSection } from "@/components/plan-limits-section";
+import { ProviderIcon } from "@/components/provider-icon";
 import { ToolComparison } from "@/components/tool-comparison";
 import { ReleaseStatusBadge } from "@/components/update-action-card";
 import { Badge } from "@/components/ui/badge";
@@ -41,8 +43,7 @@ import {
   formatCompactTokenNumber,
   formatModelLabel,
   formatNumber,
-  formatPercent,
-  formatRateLimitRemainingPercent,
+  formatRateLimitSnapshotValue,
   formatSharePercent,
   formatTime,
   getProviderLabel,
@@ -135,7 +136,7 @@ export function DashboardView({
   } = runtime;
   const {
     filteredSessions,
-    latestRateLimitSession,
+    rateLimitGroups,
     topSessionChartData,
   } = metrics;
   const {
@@ -150,10 +151,9 @@ export function DashboardView({
   const { activeProvider } = providerSwitcher;
 
   const isAll = overview?.provider === "all";
-  const rateLimitSuffix = isAll ? " (Codex)" : "";
   const sessionLimitColumns = ([
-    { key: "primaryRateLimit", label: "5h usage" },
-    { key: "secondaryRateLimit", label: "Weekly usage" },
+    { key: "primaryRateLimit", label: "5h left" },
+    { key: "secondaryRateLimit", label: "Week left" },
   ] as const).filter(({ key }) => filteredSessions.some((session) => session[key]));
 
   return (
@@ -215,6 +215,7 @@ export function DashboardView({
                     onClick={() => onUsagePeriodChange(option.value)}>{option.label}</Button>)}
                 </div>
               </div>
+              <PlanLimitsSection groups={rateLimitGroups} />
               <ToolComparison key={JSON.stringify([activeProvider, workspaceSelector.selectedValue, usagePeriod])}
                 days={usageChartData} records={metrics.filteredDailyUsageRecords} scope={overview?.provider ?? activeProvider}
                 periodLabel={usagePeriod === "all" ? "All dates" : usagePeriod === "7d" ? "Last 7 days" : "Last 30 days"} />
@@ -228,7 +229,17 @@ export function DashboardView({
                   <TableBody>{filteredSessions.slice(0, 3).map(session =>
                     <TableRow key={JSON.stringify([session.provider, session.filePath])}>
                       <TableCell title={getWorkspaceValue(session)}>{getWorkspaceLabel(getWorkspaceValue(session))}</TableCell>
-                      <TableCell>{formatModelLabel(session)} {isAll && <small>{getProviderLabel(session.provider)}</small>}</TableCell>
+                      <TableCell>
+                        <div className="inline-flex items-center gap-1.5">
+                          {formatModelLabel(session)}
+                          {isAll && (
+                            <small className="inline-flex items-center gap-1 text-muted-foreground">
+                              <ProviderIcon className="size-3 shrink-0" provider={session.provider} />
+                              {getProviderLabel(session.provider)}
+                            </small>
+                          )}
+                        </div>
+                      </TableCell>
                       <TableCell>{formatTime(session.updatedAt)}</TableCell>
                       <TableCell className="text-right font-mono">{formatNumber(session.totalUsage?.totalTokens)}</TableCell>
                     </TableRow>)}</TableBody>
@@ -290,7 +301,10 @@ export function DashboardView({
                       return (
                         <div className="grid gap-2 py-1" key={provider}>
                           <div className="flex items-center justify-between gap-3">
-                            <span className="font-medium">{label}</span>
+                            <span className="inline-flex items-center gap-1.5 font-medium">
+                              <ProviderIcon className="size-3.5 shrink-0" provider={provider} />
+                              {label}
+                            </span>
                             <span className="text-right font-mono text-sm">
                               {formatNumber(usage.totalTokens)} tokens · {formatSharePercent(share)}
                             </span>
@@ -594,7 +608,12 @@ export function DashboardView({
                             <TableCell className="font-mono">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 {formatModelLabel(session)}
-                                {isAll ? <Badge variant="outline">{getProviderLabel(session.provider)}</Badge> : null}
+                                {isAll ? (
+                                  <Badge variant="outline" className="gap-1">
+                                    <ProviderIcon className="size-3 shrink-0" provider={session.provider} />
+                                    {getProviderLabel(session.provider)}
+                                  </Badge>
+                                ) : null}
                               </div>
                             </TableCell>
                             <TableCell>
@@ -616,7 +635,7 @@ export function DashboardView({
                             </TableCell>
                             {sessionLimitColumns.map(({ key }) => (
                               <TableCell key={key} className="text-right font-mono">
-                                {session[key] && formatPercent(session[key].usedPercent)}
+                                {session[key] && formatRateLimitSnapshotValue(session[key])}
                               </TableCell>
                             ))}
                           </TableRow>
@@ -637,16 +656,6 @@ export function DashboardView({
               </section>
             </TabsContent>
           </Tabs>
-          {latestRateLimitSession && <footer className="flex flex-wrap gap-5 border-t pt-2 text-xs text-muted-foreground">
-            {(["primaryRateLimit", "secondaryRateLimit"] as const).map(key => {
-              const limit = latestRateLimitSession[key];
-              return limit && <div key={key} className="flex gap-2">
-                <span>{key === "primaryRateLimit" ? "5h plan limit" : "Weekly plan limit"}{rateLimitSuffix}</span>
-                <strong>{formatRateLimitRemainingPercent(limit.usedPercent)}</strong> remaining
-                {limit.resetsAt && <span>· resets {formatTime(limit.resetsAt)}</span>}
-              </div>;
-            })}
-          </footer>}
 
         </div>
         {settingsSheet}

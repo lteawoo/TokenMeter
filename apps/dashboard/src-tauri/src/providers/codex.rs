@@ -12,7 +12,8 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use super::{
     add_daily_usage_record, add_usage, add_usage_value, daily_usage_key, modified_unix_ms,
-    DailyUsageKey, DailyUsageSummary, ProviderId, ProviderScope, RateLimitSnapshot, SessionSummary, UsageOverview, UsageTotals,
+    DailyUsageKey, DailyUsageSummary, ProviderId, ProviderScope, RateLimitGroup, RateLimitSnapshot,
+    SessionSummary, UsageOverview, UsageTotals,
 };
 
 const SESSION_FILE_INDEX_FILE_NAME: &str = "codex-session-file-index.json";
@@ -321,6 +322,7 @@ fn rate_limit_from_value(value: &Value) -> Option<RateLimitSnapshot> {
         used_percent: value["used_percent"].as_f64()?,
         window_minutes: value["window_minutes"].as_u64(),
         resets_at,
+        disabled: false,
     })
 }
 
@@ -621,6 +623,7 @@ fn empty_overview(sessions_dir: &Path, generated_at: String) -> UsageOverview {
         capabilities: ProviderId::Codex.capabilities(),
         generated_at,
         sessions_dir: sessions_dir.display().to_string(),
+        rate_limit_groups: Vec::new(),
         latest_rate_limit_session: None,
         latest_session: None,
         sessions: Vec::new(),
@@ -763,12 +766,30 @@ fn get_codex_overview_from_sessions_dir(
         }
     }
 
+    let latest_rate_limit_session = sessions
+        .iter()
+        .find(|s| s.primary_rate_limit.is_some() || s.secondary_rate_limit.is_some())
+        .cloned();
+    let rate_limit_groups = latest_rate_limit_session
+        .as_ref()
+        .map(|session| {
+            vec![RateLimitGroup {
+                provider: ProviderId::Codex,
+                id: "codex".into(),
+                label: "Codex".into(),
+                five_hour: session.primary_rate_limit.clone(),
+                weekly: session.secondary_rate_limit.clone(),
+            }]
+        })
+        .unwrap_or_default();
+
     Ok(UsageOverview {
         provider: ProviderScope::Codex,
         capabilities: ProviderId::Codex.capabilities(),
         generated_at,
         sessions_dir: sessions_dir.display().to_string(),
-        latest_rate_limit_session: sessions.iter().find(|s| s.primary_rate_limit.is_some() || s.secondary_rate_limit.is_some()).cloned(),
+        rate_limit_groups,
+        latest_rate_limit_session,
         latest_session: sessions.first().cloned(),
         sessions,
         daily_usage: daily_usage_entries.into_values().collect(),
@@ -846,11 +867,13 @@ mod tests {
                 used_percent: primary_used_percent,
                 window_minutes: Some(300),
                 resets_at: None,
+                disabled: false,
             }),
             secondary_rate_limit: Some(RateLimitSnapshot {
                 used_percent: secondary_used_percent,
                 window_minutes: Some(10_080),
                 resets_at: None,
+                disabled: false,
             }),
             daily_usage: Vec::new(),
         }
@@ -872,6 +895,7 @@ mod tests {
             capabilities: ProviderId::Codex.capabilities(),
             generated_at: "2026-03-23T00:00:00Z".into(),
             sessions_dir: "/tmp".into(),
+            rate_limit_groups: Vec::new(),
             latest_rate_limit_session: Some(session.clone()),
             latest_session: Some(session.clone()),
             sessions: vec![session],
@@ -952,6 +976,7 @@ mod tests {
             capabilities: ProviderId::Codex.capabilities(),
             generated_at: "2026-03-23T00:00:00Z".into(),
             sessions_dir: "/tmp".into(),
+            rate_limit_groups: Vec::new(),
             latest_rate_limit_session: None,
             latest_session: None,
             sessions: Vec::new(),

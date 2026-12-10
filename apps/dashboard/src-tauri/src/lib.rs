@@ -25,7 +25,7 @@ const MENU_CHECK_FOR_UPDATES: &str = "check-for-updates";
 const MENU_QUIT_APP: &str = "quit-app";
 const TRAY_FALLBACK_TITLE: &str = "TM";
 const PANEL_WIDTH: f64 = 352.0;
-const PANEL_HEIGHT: f64 = 332.0;
+const PANEL_HEIGHT: f64 = 380.0;
 const PANEL_OFFSET_Y: f64 = 10.0;
 const TRAY_REFRESH_INTERVAL_SECS: u64 = 5;
 const DESKTOP_WINDOW_VISIBILITY_EVENT: &str = "desktop-window-visibility-changed";
@@ -198,12 +198,20 @@ fn toggle_or_show_main_window_at_tray<R: Runtime>(
 }
 
 pub(crate) fn refresh_tray_from_source<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
+    refresh_tray_from_source_with_options(app, false)
+}
+
+fn refresh_tray_from_source_with_options<R: Runtime>(
+    app: &AppHandle<R>,
+    force_quota_refresh: bool,
+) -> tauri::Result<()> {
     let app_settings = settings::load_app_settings(app).unwrap_or_default();
     let overview = providers::get_provider_overview(
         app,
         &app_settings,
         app_settings.tray_provider,
         providers::clamp_limit(None),
+        force_quota_refresh,
     )
     .ok();
 
@@ -264,18 +272,33 @@ pub(crate) fn sync_tray_status<R: Runtime>(
         return Ok(());
     };
 
+    let segments = overview
+        .map(|overview| providers::format_tray_segments(overview, tray_metric_mode))
+        .unwrap_or_default();
     let status_text = overview.and_then(|overview| {
         providers::format_tray_status(overview, tray_metric_mode, tray_presentation_mode)
     });
     let title = tray_title(status_text.as_deref());
     let show_icon = should_show_tray_icon(status_text.as_deref(), tray_presentation_mode);
 
-    tray.set_icon(show_icon.then(|| tray_icons::tray_icon_for_scope(tray_provider)))?;
-    if show_icon {
-        tray.set_icon_as_template(true)?;
+    #[cfg(target_os = "macos")]
+    let rendered_multi_provider = tray_provider == providers::ProviderScope::All
+        && show_icon
+        && !segments.is_empty();
+    #[cfg(not(target_os = "macos"))]
+    let rendered_multi_provider = false;
+
+    if rendered_multi_provider {
+        #[cfg(target_os = "macos")]
+        macos_status_button::set_multi_provider_image(&tray, &segments)?;
+    } else {
+        tray.set_icon(show_icon.then(|| tray_icons::tray_icon_for_scope(tray_provider)))?;
+        if show_icon {
+            tray.set_icon_as_template(true)?;
+        }
+        tray.set_title(Some(title))?;
     }
 
-    tray.set_title(Some(title))?;
     tray.set_tooltip(
         status_text
             .as_ref()
@@ -305,7 +328,7 @@ fn build_tray<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id().0.as_str() {
             MENU_OPEN_DASHBOARD => show_dashboard_window(app, false),
             MENU_REFRESH_DASHBOARD => {
-                let _ = refresh_tray_from_source(app);
+                let _ = refresh_tray_from_source_with_options(app, true);
             }
             MENU_CHECK_FOR_UPDATES => {
                 let app_handle = app.clone();
