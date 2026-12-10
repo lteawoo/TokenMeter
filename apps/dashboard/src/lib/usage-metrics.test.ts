@@ -10,6 +10,7 @@ import {
   formatCompactTokenNumber,
   formatPercent,
   formatRateLimitRemainingPercent,
+  formatResetCountdown,
   getProviderLabel,
 } from "@/lib/usage-metrics";
 import { ALL_WORKSPACES_VALUE, buildWorkspaceScopeSummaries } from "@/lib/workspace-scope";
@@ -209,5 +210,18 @@ describe("usage metrics", () => {
     [-10_000, "-10.0K"],
   ])("formats %s tokens as %s", (tokens, label) => {
     expect(formatCompactTokenNumber(tokens)).toBe(label);
+  });
+
+  it("formats reset countdowns in Korean with day/hour and hour/minute transitions", () => {
+    const nowMs = Date.parse("2026-12-11T00:00:00Z");
+    expect(formatResetCountdown("2026-12-13T05:30:00Z", nowMs)).toBe("2일 5시간 후 초기화");
+    expect(formatResetCountdown("2026-12-13T00:00:00Z", nowMs)).toBe("2일 후 초기화");
+    expect(formatResetCountdown("2026-12-11T03:20:00Z", nowMs)).toBe("3시간 20분 후 초기화");
+    expect(formatResetCountdown("2026-12-11T03:00:00Z", nowMs)).toBe("3시간 후 초기화");
+    expect(formatResetCountdown("2026-12-11T00:45:00Z", nowMs)).toBe("45분 후 초기화");
+    expect(formatResetCountdown("2026-12-11T00:00:30Z", nowMs)).toBe("1분 미만 후 초기화");
+    expect(formatResetCountdown("2026-12-10T23:59:00Z", nowMs)).toBe("초기화됨");
+    expect(formatResetCountdown(null, nowMs)).toBeNull();
+    expect(formatResetCountdown("invalid", nowMs)).toBeNull();
   });
 });

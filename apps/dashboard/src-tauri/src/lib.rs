@@ -221,6 +221,7 @@ fn refresh_tray_from_source_with_options<R: Runtime>(
         app_settings.tray_provider,
         app_settings.tray_metric_mode,
         app_settings.tray_presentation_mode,
+        app_settings.tray_show_reset_time,
     )
 }
 
@@ -267,6 +268,7 @@ pub(crate) fn sync_tray_status<R: Runtime>(
     tray_provider: providers::ProviderScope,
     tray_metric_mode: settings::TrayMetricMode,
     tray_presentation_mode: settings::TrayPresentationMode,
+    tray_show_reset_time: bool,
 ) -> tauri::Result<()> {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return Ok(());
@@ -280,17 +282,30 @@ pub(crate) fn sync_tray_status<R: Runtime>(
     });
     let title = tray_title(status_text.as_deref());
     let show_icon = should_show_tray_icon(status_text.as_deref(), tray_presentation_mode);
+    let has_reset_subline = tray_show_reset_time
+        && segments
+            .iter()
+            .any(|segment| segment.columns.iter().any(|column| column.secondary.is_some()));
 
     #[cfg(target_os = "macos")]
-    let rendered_multi_provider = tray_provider == providers::ProviderScope::All
-        && show_icon
-        && !segments.is_empty();
+    let rendered_custom_image = !segments.is_empty()
+        && (has_reset_subline
+            || (tray_provider == providers::ProviderScope::All && show_icon));
     #[cfg(not(target_os = "macos"))]
-    let rendered_multi_provider = false;
+    let rendered_custom_image = false;
 
-    if rendered_multi_provider {
+    if rendered_custom_image {
         #[cfg(target_os = "macos")]
-        macos_status_button::set_multi_provider_image(&tray, &segments)?;
+        macos_status_button::set_status_image(
+            &tray,
+            &segments,
+            macos_status_button::TrayRenderOptions {
+                show_icons: show_icon,
+                show_provider_prefixes: tray_provider == providers::ProviderScope::All
+                    && (segments.len() > 1 || !show_icon),
+                show_reset_time: has_reset_subline,
+            },
+        )?;
     } else {
         tray.set_icon(show_icon.then(|| tray_icons::tray_icon_for_scope(tray_provider)))?;
         if show_icon {
@@ -299,12 +314,10 @@ pub(crate) fn sync_tray_status<R: Runtime>(
         tray.set_title(Some(title))?;
     }
 
-    tray.set_tooltip(
-        status_text
-            .as_ref()
-            .map(|value| format!("TokenMeter · {value}"))
-            .or_else(|| Some("TokenMeter".to_string())),
-    )?;
+    let tooltip = providers::format_tray_tooltip_text(&segments, tray_provider, tray_show_reset_time)
+        .or_else(|| status_text.as_ref().map(|value| format!("TokenMeter · {value}")))
+        .or_else(|| Some("TokenMeter".to_string()));
+    tray.set_tooltip(tooltip)?;
 
     Ok(())
 }

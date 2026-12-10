@@ -72,6 +72,44 @@ export function formatTime(value: string | null | undefined) {
   }).format(new Date(value));
 }
 
+export function formatResetCountdown(
+  value: string | null | undefined,
+  nowMs: number = Date.now(),
+) {
+  if (!value) {
+    return null;
+  }
+
+  const resetMs = Date.parse(value);
+  if (Number.isNaN(resetMs)) {
+    return null;
+  }
+
+  const diffMs = resetMs - nowMs;
+  if (diffMs <= 0) {
+    return "초기화됨";
+  }
+
+  if (diffMs < 60_000) {
+    return "1분 미만 후 초기화";
+  }
+
+  const totalMinutes = Math.floor(diffMs / 60_000);
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+
+  if (days >= 1) {
+    return hours > 0 ? `${days}일 ${hours}시간 후 초기화` : `${days}일 후 초기화`;
+  }
+
+  if (hours >= 1) {
+    return minutes > 0 ? `${hours}시간 ${minutes}분 후 초기화` : `${hours}시간 후 초기화`;
+  }
+
+  return `${minutes}분 후 초기화`;
+}
+
 export function formatDateKey(value: Date) {
   const year = value.getFullYear();
   const month = `${value.getMonth() + 1}`.padStart(2, "0");
