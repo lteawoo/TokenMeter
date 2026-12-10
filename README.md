@@ -52,19 +52,14 @@ curl -fsSL https://raw.githubusercontent.com/lteawoo/TokenMeter/master/install.s
 ### Homebrew Tap
 
 ```bash
-brew install --cask lteawoo/tokenmeter/tokenmeter
+brew install --cask lteawoo/tap/tokenmeter
 ```
 
-Because Homebrew attaches `com.apple.quarantine` to downloaded casks, allow the app once after installing or upgrading:
+To allow launching this ad-hoc signed app without Gatekeeper errors, the cask automatically clears `com.apple.quarantine` during installation (`postflight_steps`).
+If macOS still blocks launch after installing or upgrading, allow it manually once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/TokenMeter.app
-```
-
-Or install and allow in one line:
-
-```bash
-brew install --cask lteawoo/tokenmeter/tokenmeter && xattr -dr com.apple.quarantine /Applications/TokenMeter.app
 ```
 
 If you prefer the GUI, try opening TokenMeter once, open **System Settings**, select **Privacy & Security**, and click **Open Anyway**.
@@ -76,7 +71,7 @@ brew update
 brew upgrade --cask tokenmeter
 ```
 
-The Homebrew tap lives in `lteawoo/homebrew-tokenmeter`.
+The Homebrew tap lives in `lteawoo/homebrew-tap`.
 The current cask installs the published Apple Silicon macOS build from GitHub Releases.
 
 ### OR GitHub Releases Download
@@ -123,5 +118,5 @@ This starts the local desktop runtime for development.
 - TokenMeter is a desktop application, not an externally hosted web app
 - The browser-based UI path exists for local development and debugging (`apps/dashboard/README.md`)
 - Antigravity tracking reads local `transcript.jsonl` and `conversation_summaries.db` files and fetches 5H and Weekly quota groups in the background via `agy usage --json` when the `agy` CLI is available
-- The Homebrew tap repository is `lteawoo/homebrew-tokenmeter`
+- The Homebrew tap repository is `lteawoo/homebrew-tap`
 - Release planning and distribution details live in [docs/release-strategy.md](./docs/release-strategy.md)

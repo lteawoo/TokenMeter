@@ -2,16 +2,16 @@
 
 ## Recommendation
 
-Create a dedicated tap repository:
+Use the shared tap repository:
 
-- Repository: `lteawoo/homebrew-tokenmeter`
+- Repository: `lteawoo/homebrew-tap`
 - Install command:
 
 ```bash
-brew install --cask lteawoo/tokenmeter/tokenmeter
+brew install --cask lteawoo/tap/tokenmeter
 ```
 
-First-launch allow step (required for ad-hoc signed builds because Homebrew attaches `com.apple.quarantine`):
+The cask clears `com.apple.quarantine` automatically during installation (`postflight_steps`). If macOS still blocks launch, allow it manually once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/TokenMeter.app
@@ -26,7 +26,7 @@ brew upgrade --cask tokenmeter
 
 This keeps the app source repository and the Homebrew packaging repository separate.
 The current repository includes a ready-to-publish cask at [packaging/homebrew/Casks/tokenmeter.rb](../packaging/homebrew/Casks/tokenmeter.rb).
-The tap repository is now published at `lteawoo/homebrew-tokenmeter`.
+The tap repository is now published at `lteawoo/homebrew-tap`.
 
 ## Why A Separate Tap Repo
 
@@ -40,13 +40,13 @@ The tap repository is now published at `lteawoo/homebrew-tokenmeter`.
 Current TokenMeter releases use ad-hoc signing (`signingIdentity: "-"`) and are not notarized by Apple.
 
 - Modern Homebrew attaches `com.apple.quarantine` to downloaded casks and no longer provides `--no-quarantine`.
-- The cask keeps a `caveats` block that shows the `xattr` command and the **System Settings** allow path rather than silently stripping quarantine during install.
+- The cask clears `com.apple.quarantine` in declarative `postflight_steps` and documents this transparently in `caveats` along with the manual `xattr` and **System Settings** fallbacks.
 - Users who want an install path without a Gatekeeper prompt can use the root [install.sh](../install.sh) script documented in [README.md](../README.md).
 
 ## Recommended Repository Layout
 
 ```text
-homebrew-tokenmeter/
+homebrew-tap/
   Casks/
     tokenmeter.rb
   README.md
@@ -69,13 +69,13 @@ It points at the latest published GitHub Release DMG asset and its SHA256.
 ## Release Flow
 
 1. Publish a GitHub Release in `lteawoo/TokenMeter`.
-2. Update `Casks/tokenmeter.rb` in `lteawoo/homebrew-tokenmeter`.
+2. Update `Casks/tokenmeter.rb` in `lteawoo/homebrew-tap`.
 3. Commit and push the tap repository.
 4. Validate with:
 
 ```bash
 brew uninstall --cask tokenmeter || true
-brew install --cask lteawoo/tokenmeter/tokenmeter
+brew install --cask lteawoo/tap/tokenmeter
 brew upgrade --cask tokenmeter
 ```
 

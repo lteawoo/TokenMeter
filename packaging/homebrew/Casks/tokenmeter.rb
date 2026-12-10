@@ -11,9 +11,19 @@ cask "tokenmeter" do
 
   app "TokenMeter.app"
 
+  postflight_steps do
+    if_path_exists "TokenMeter.app", base: :appdir do
+      run "/usr/bin/xattr",
+          args:         ["-dr", "com.apple.quarantine", "{{appdir}}/TokenMeter.app"],
+          must_succeed: false,
+          print_stderr: false
+    end
+  end
+
   caveats <<~EOS
     TokenMeter is ad-hoc signed and not notarized by Apple.
-    If macOS Gatekeeper blocks launch after install or upgrade, allow it once:
+    To allow launching without Gatekeeper errors, this cask clears the macOS quarantine attribute during installation.
+    If macOS still blocks launch after install or upgrade, run:
       xattr -dr com.apple.quarantine "#{appdir}/TokenMeter.app"
     Or try opening TokenMeter, open System Settings, select Privacy & Security, and click Open Anyway.
   EOS
