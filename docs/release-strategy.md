@@ -9,7 +9,7 @@
 - Artifact hosting: GitHub Releases
 - External hosting: none
 - Rollback model: reinstall the previous desktop build
-- Recommended tap repository: `lteawoo/homebrew-tokenmeter`
+- Recommended tap repository: `lteawoo/homebrew-tap`
 
 ## Deployment Model
 
@@ -36,7 +36,7 @@ This has two practical consequences:
 - Target platform: macOS only
 - Audience: broader trusted testers
 - Goal: make `brew tap ... && brew install --cask tokenmeter` the preferred install flow
-- Artifact: Homebrew Cask in `lteawoo/homebrew-tokenmeter`, backed by signed release artifacts
+- Artifact: Homebrew Cask in `lteawoo/homebrew-tap`, backed by signed release artifacts
 
 ### Stage 3: Broader Stable Release
 

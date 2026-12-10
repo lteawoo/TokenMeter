@@ -5,7 +5,7 @@ description: TokenMeter의 패치/마이너 릴리즈를 준비하고 이슈, �
 
 # TokenMeter Release
 
-TokenMeter의 macOS desktop release와 `lteawoo/homebrew-tokenmeter` cask 배포를 end-to-end로 처리한다.
+TokenMeter의 macOS desktop release와 `lteawoo/homebrew-tap` cask 배포를 end-to-end로 처리한다.
 
 ## 원칙
 
@@ -30,7 +30,7 @@ gh auth status
 gh repo view --json nameWithOwner,defaultBranchRef,url
 gh issue list --state open --limit 50
 gh pr list --state open --limit 50
-gh repo view lteawoo/homebrew-tokenmeter --json nameWithOwner,defaultBranchRef,url
+gh repo view lteawoo/homebrew-tap --json nameWithOwner,defaultBranchRef,url
 ```
 
 현재 최신 GitHub Release와 cask 기준도 확인한다.
@@ -179,17 +179,17 @@ gh release view v<version> --repo lteawoo/TokenMeter --json tagName,assets,url
 tap repo가 없으면 clone한다.
 
 ```bash
-git clone https://github.com/lteawoo/homebrew-tokenmeter.git /Users/twlee/projects/homebrew-tokenmeter
+git clone https://github.com/lteawoo/homebrew-tap.git /Users/twlee/projects/homebrew-tap
 ```
 
 tap repo의 `Casks/tokenmeter.rb`를 source cask와 같은 버전/SHA로 갱신한다.
 
 ```bash
-git -C /Users/twlee/projects/homebrew-tokenmeter status --short --branch
-git -C /Users/twlee/projects/homebrew-tokenmeter diff --check
-git -C /Users/twlee/projects/homebrew-tokenmeter add Casks/tokenmeter.rb
-git -C /Users/twlee/projects/homebrew-tokenmeter commit -m "chore: tokenmeter <version> cask 업데이트"
-git -C /Users/twlee/projects/homebrew-tokenmeter push origin main
+git -C /Users/twlee/projects/homebrew-tap status --short --branch
+git -C /Users/twlee/projects/homebrew-tap diff --check
+git -C /Users/twlee/projects/homebrew-tap add Casks/tokenmeter.rb
+git -C /Users/twlee/projects/homebrew-tap commit -m "chore: tokenmeter <version> cask 업데이트"
+git -C /Users/twlee/projects/homebrew-tap push origin main
 ```
 
 Homebrew local tap을 갱신하고 검증한다.
@@ -197,7 +197,7 @@ Homebrew local tap을 갱신하고 검증한다.
 ```bash
 brew update
 brew info --cask tokenmeter
-brew audit --cask tokenmeter --tap lteawoo/tokenmeter
+brew audit --cask tokenmeter --tap lteawoo/tap
 brew fetch --cask --force --retry tokenmeter
 ```
 
@@ -230,5 +230,5 @@ osascript -e 'tell application "System Events"' -e 'tell process "TokenMeter"' -
 
 ```bash
 git status --short --branch
-git -C /Users/twlee/projects/homebrew-tokenmeter status --short --branch
+git -C /Users/twlee/projects/homebrew-tap status --short --branch
 ```
