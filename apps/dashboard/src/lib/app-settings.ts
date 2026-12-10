@@ -14,6 +14,7 @@ export type AppSettings = {
   themeMode: ThemeMode;
   trayMetricMode: TrayMetricMode;
   trayPresentationMode: TrayPresentationMode;
+  trayShowResetTime: boolean;
 };
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
@@ -24,6 +25,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   themeMode: "dark",
   trayMetricMode: "weekly",
   trayPresentationMode: "icon-and-text",
+  trayShowResetTime: true,
 };
 
 export function resolveThemeMode(themeMode: ThemeMode) {

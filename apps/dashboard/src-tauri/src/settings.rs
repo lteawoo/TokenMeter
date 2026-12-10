@@ -55,6 +55,10 @@ impl Default for TrayPresentationMode {
     }
 }
 
+fn default_tray_show_reset_time() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AppSettings {
@@ -72,6 +76,8 @@ pub struct AppSettings {
     pub tray_metric_mode: TrayMetricMode,
     #[serde(default)]
     pub tray_presentation_mode: TrayPresentationMode,
+    #[serde(default = "default_tray_show_reset_time")]
+    pub tray_show_reset_time: bool,
 }
 
 impl Default for AppSettings {
@@ -84,6 +90,7 @@ impl Default for AppSettings {
             theme_mode: ThemeMode::default(),
             tray_metric_mode: TrayMetricMode::default(),
             tray_presentation_mode: TrayPresentationMode::default(),
+            tray_show_reset_time: default_tray_show_reset_time(),
         }
     }
 }
@@ -331,6 +338,7 @@ mod tests {
             theme_mode: ThemeMode::Light,
             tray_metric_mode: TrayMetricMode::Both,
             tray_presentation_mode: TrayPresentationMode::TextOnly,
+            tray_show_reset_time: false,
             ..AppSettings::default()
         };
 
@@ -374,6 +382,7 @@ mod tests {
         assert_eq!(loaded.active_provider, super::ProviderScope::Codex);
         assert_eq!(loaded.tray_provider, super::ProviderScope::Codex);
         assert_eq!(loaded.tray_presentation_mode, TrayPresentationMode::IconAndText);
+        assert!(loaded.tray_show_reset_time);
         assert_eq!(
             loaded.antigravity_root_path,
             super::default_antigravity_root_path_string()

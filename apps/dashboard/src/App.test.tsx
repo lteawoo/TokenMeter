@@ -323,6 +323,7 @@ const desktopSettings: AppSettings = {
   themeMode: "light" as const,
   trayMetricMode: "both" as const,
   trayPresentationMode: "text-only" as const,
+  trayShowResetTime: true,
 };
 
 const latestAppUpdateState: AppUpdateState = {
@@ -968,6 +969,8 @@ describe("App workspace scope selection", () => {
     }
     fireEvent.click(metric.getByRole("radio", { name: trayProvider === "all" ? "Weekly" : "5H" }));
     fireEvent.click(presentation.getByRole("radio", { name: presentationLabel }));
+    const resetTime = within(settings.getByRole("group", { name: "Tray reset time" }));
+    fireEvent.click(resetTime.getByRole("radio", { name: "Hide" }));
     fireEvent.click(settings.getByRole("button", { name: "Save settings" }));
 
     await waitFor(() => {
@@ -977,82 +980,94 @@ describe("App workspace scope selection", () => {
         trayProvider,
         trayMetricMode: trayProvider === "all" ? "weekly" : "five-hour",
         trayPresentationMode,
+        trayShowResetTime: false,
       });
     });
     expect(getProviderOverviewMock).toHaveBeenLastCalledWith("codex");
   });
 
   it("renders multi-group Antigravity plan limits in the dashboard footer and compact panel", async () => {
-    const antigravityQuotaOverview: UsageOverview = {
-      ...antigravityOverview,
-      capabilities: { rateLimits: true, reasoningTokens: false },
-      rateLimitGroups: [
-        {
-          provider: "antigravity",
-          id: "gemini",
-          label: "Gemini Models",
-          fiveHour: {
-            usedPercent: 26,
-            windowMinutes: 300,
-            resetsAt: "2026-12-09T21:21:20Z",
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-11T00:00:00Z"));
+    try {
+      const antigravityQuotaOverview: UsageOverview = {
+        ...antigravityOverview,
+        capabilities: { rateLimits: true, reasoningTokens: false },
+        rateLimitGroups: [
+          {
+            provider: "antigravity",
+            id: "gemini",
+            label: "Gemini Models",
+            fiveHour: {
+              usedPercent: 26,
+              windowMinutes: 300,
+              resetsAt: "2026-12-09T21:21:20Z",
+            },
+            weekly: {
+              usedPercent: 7,
+              windowMinutes: 10080,
+              resetsAt: "2026-12-16T16:21:20Z",
+            },
           },
-          weekly: {
-            usedPercent: 7,
-            windowMinutes: 10080,
-            resetsAt: "2026-12-16T16:21:20Z",
+          {
+            provider: "antigravity",
+            id: "3p",
+            label: "Claude and GPT models",
+            fiveHour: {
+              usedPercent: 0,
+              windowMinutes: 300,
+              resetsAt: null,
+              disabled: true,
+            },
+            weekly: {
+              usedPercent: 100,
+              windowMinutes: 10080,
+              resetsAt: "2026-12-11T17:50:41Z",
+            },
           },
-        },
-        {
-          provider: "antigravity",
-          id: "3p",
-          label: "Claude and GPT models",
-          fiveHour: {
-            usedPercent: 0,
-            windowMinutes: 300,
-            resetsAt: null,
-            disabled: true,
-          },
-          weekly: {
-            usedPercent: 100,
-            windowMinutes: 10080,
-            resetsAt: "2026-12-11T17:50:41Z",
-          },
-        },
-      ],
-    };
-    getRuntimeKindMock.mockReturnValue("desktop");
-    getAppSettingsMock.mockResolvedValue({
-      ...desktopSettings,
-      activeProvider: "antigravity",
-    });
-    getProviderOverviewMock.mockResolvedValue(antigravityQuotaOverview);
+        ],
+      };
+      getRuntimeKindMock.mockReturnValue("desktop");
+      getAppSettingsMock.mockResolvedValue({
+        ...desktopSettings,
+        activeProvider: "antigravity",
+      });
+      getProviderOverviewMock.mockResolvedValue(antigravityQuotaOverview);
 
-    const { unmount } = render(<App />);
-    const limits = within(await screen.findByRole("region", { name: "Plan limits" }));
-    expect(limits.getByRole("heading", { name: "Gemini Models" })).toBeVisible();
-    expect(limits.getByRole("progressbar", { name: "Gemini Models 5h limit" })).toHaveAttribute("aria-valuenow", "74");
-    expect(limits.getByRole("progressbar", { name: "Gemini Models Weekly limit" })).toHaveAttribute("aria-valuenow", "93");
-    expect(limits.getByRole("heading", { name: "Claude and GPT models" })).toBeVisible();
-    expect(limits.getByText("Disabled")).toBeVisible();
-    expect(limits.getByRole("progressbar", { name: "Claude and GPT models Weekly limit" })).toHaveAttribute("aria-valuenow", "0");
+      const { unmount } = render(<App />);
+      const limits = within(await screen.findByRole("region", { name: "Plan limits" }));
+      expect(limits.getByRole("heading", { name: "Gemini Models" })).toBeVisible();
+      expect(limits.getByRole("progressbar", { name: "Gemini Models 5h limit" })).toHaveAttribute("aria-valuenow", "74");
+      expect(limits.getByRole("progressbar", { name: "Gemini Models Weekly limit" })).toHaveAttribute("aria-valuenow", "93");
+      expect(limits.getByText("초기화됨")).toBeVisible();
+      expect(limits.getByText("5일 16시간 후 초기화")).toBeVisible();
+      expect(limits.getByText("17시간 50분 후 초기화")).toBeVisible();
+      expect(limits.getByRole("heading", { name: "Claude and GPT models" })).toBeVisible();
+      expect(limits.getByText("Disabled")).toBeVisible();
+      expect(limits.getByRole("progressbar", { name: "Claude and GPT models Weekly limit" })).toHaveAttribute("aria-valuenow", "0");
 
-    act(() => {
-      antigravityQuotaListener?.();
-    });
-    await waitFor(() => {
-      expect(getProviderOverviewMock).toHaveBeenCalledTimes(2);
-    });
-    unmount();
+      act(() => {
+        antigravityQuotaListener?.();
+      });
+      await waitFor(() => {
+        expect(getProviderOverviewMock).toHaveBeenCalledTimes(2);
+      });
+      unmount();
 
-    window.history.replaceState({}, "", "/?view=panel");
-    render(<App />);
-    const compactLimits = within(await screen.findByRole("region", { name: "Plan limits" }));
-    expect(compactLimits.getByRole("heading", { name: "Gemini Models" })).toBeVisible();
-    expect(compactLimits.getByRole("progressbar", { name: "Gemini Models 5h limit" })).toHaveAttribute("aria-valuenow", "74");
-    expect(compactLimits.getByRole("progressbar", { name: "Gemini Models Weekly limit" })).toHaveAttribute("aria-valuenow", "93");
-    expect(compactLimits.getByRole("heading", { name: "Claude and GPT models" })).toBeVisible();
-    expect(compactLimits.getByText("Disabled")).toBeVisible();
-    expect(compactLimits.getByRole("progressbar", { name: "Claude and GPT models Weekly limit" })).toHaveAttribute("aria-valuenow", "0");
+      window.history.replaceState({}, "", "/?view=panel");
+      render(<App />);
+      const compactLimits = within(await screen.findByRole("region", { name: "Plan limits" }));
+      expect(compactLimits.getByRole("heading", { name: "Gemini Models" })).toBeVisible();
+      expect(compactLimits.getByRole("progressbar", { name: "Gemini Models 5h limit" })).toHaveAttribute("aria-valuenow", "74");
+      expect(compactLimits.getByRole("progressbar", { name: "Gemini Models Weekly limit" })).toHaveAttribute("aria-valuenow", "93");
+      expect(compactLimits.getByText("초기화됨")).toBeVisible();
+      expect(compactLimits.getByText("5일 16시간 후 초기화")).toBeVisible();
+      expect(compactLimits.getByText("17시간 50분 후 초기화")).toBeVisible();
+      expect(compactLimits.getByRole("heading", { name: "Claude and GPT models" })).toBeVisible();
+      expect(compactLimits.getByText("Disabled")).toBeVisible();
+      expect(compactLimits.getByRole("progressbar", { name: "Claude and GPT models Weekly limit" })).toHaveAttribute("aria-valuenow", "0");
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it("waits for hydrated desktop settings before opening settings from the query string", async () => {

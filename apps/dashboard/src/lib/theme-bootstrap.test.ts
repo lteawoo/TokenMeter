@@ -17,6 +17,7 @@ describe("bootstrapDocumentTheme", () => {
         themeMode: "light",
         trayMetricMode: "weekly",
         trayPresentationMode: "text-only",
+        trayShowResetTime: true,
       }),
     });
 

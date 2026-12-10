@@ -1,10 +1,15 @@
+import { useEffect, useState } from "react";
+import { Clock } from "lucide-react";
 import type { ProviderId, RateLimitGroup, RateLimitSnapshot } from "@tokenmeter/core";
 
 import { ProviderIcon } from "@/components/provider-icon";
 import {
   formatRateLimitSnapshotValue,
+  formatResetCountdown,
   formatTime,
 } from "@/lib/usage-metrics";
+
+const RESET_COUNTDOWN_TICK_MS = 30_000;
 
 function remainingPercent(snapshot: RateLimitSnapshot) {
   if (snapshot.disabled) {
@@ -48,6 +53,7 @@ function LimitRow({
   ariaLabel,
   snapshot,
   compact,
+  nowMs,
 }: {
   groupLabel: string;
   provider: ProviderId;
@@ -55,25 +61,48 @@ function LimitRow({
   ariaLabel: string;
   snapshot: RateLimitSnapshot;
   compact: boolean;
+  nowMs: number;
 }) {
   const remaining = remainingPercent(snapshot);
   const value = formatRateLimitSnapshotValue(snapshot);
-  const resetText = snapshot.resetsAt ? formatTime(snapshot.resetsAt) : null;
+  const exactResetText =
+    !snapshot.disabled && snapshot.resetsAt ? formatTime(snapshot.resetsAt) : null;
+  const resetCountdown =
+    !snapshot.disabled && snapshot.resetsAt
+      ? formatResetCountdown(snapshot.resetsAt, nowMs)
+      : null;
 
   return (
     <div
-      className="flex items-center gap-2 text-xs"
-      title={resetText ? `Resets ${resetText}` : undefined}
+      className={compact ? "grid gap-1 text-xs" : "grid gap-1.5 text-xs"}
+      title={exactResetText ? `초기화 시각: ${exactResetText}` : undefined}
     >
-      <span className={compact ? "w-9 shrink-0 text-[11px] text-muted-foreground" : "w-10 shrink-0 text-[11px] text-muted-foreground"}>
-        {label}
-      </span>
+      <div className="flex items-center gap-2">
+        <span className="shrink-0 text-[11px] font-medium text-muted-foreground">
+          {label}
+        </span>
+        {resetCountdown ? (
+          <span
+            className={
+              compact
+                ? "inline-flex min-w-0 items-center gap-1 rounded-md border border-border/70 bg-secondary/75 px-1.5 py-0.5 text-[10px] font-medium text-foreground/90 tabular-nums"
+                : "inline-flex min-w-0 items-center gap-1 rounded-md border border-border/70 bg-secondary/75 px-1.5 py-0.5 text-[11px] font-medium text-foreground/90 tabular-nums"
+            }
+          >
+            <Clock className="size-2.5 shrink-0 text-muted-foreground" />
+            <span className="truncate">{resetCountdown}</span>
+          </span>
+        ) : null}
+        <span className={`ml-auto shrink-0 text-right font-mono text-xs font-semibold tabular-nums ${valueTone(snapshot)}`}>
+          {value}
+        </span>
+      </div>
       <div
         aria-label={`${groupLabel} ${ariaLabel}`}
         aria-valuemax={100}
         aria-valuemin={0}
         aria-valuenow={remaining}
-        className="h-1 flex-1 overflow-hidden rounded-full bg-secondary"
+        className="h-1 w-full overflow-hidden rounded-full bg-secondary"
         role="progressbar"
       >
         <div
@@ -81,14 +110,6 @@ function LimitRow({
           style={{ width: `${remaining}%` }}
         />
       </div>
-      <span className={`min-w-10 shrink-0 text-right font-mono text-xs font-semibold tabular-nums ${valueTone(snapshot)}`}>
-        {value}
-      </span>
-      {!compact && resetText ? (
-        <span className="hidden shrink-0 font-mono text-[10px] text-muted-foreground sm:inline">
-          {resetText}
-        </span>
-      ) : null}
     </div>
   );
 }
@@ -100,6 +121,22 @@ export function PlanLimitsSection({
   groups: RateLimitGroup[];
   compact?: boolean;
 }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (groups.length === 0) {
+      return;
+    }
+
+    const intervalId = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, RESET_COUNTDOWN_TICK_MS);
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [groups.length]);
+
   if (groups.length === 0) {
     return null;
   }
@@ -144,8 +181,8 @@ export function PlanLimitsSection({
             <div
               className={
                 compact
-                  ? "grid gap-1 rounded-lg border border-border/60 bg-card/45 px-2.5 py-1.5"
-                  : "grid gap-1.5 rounded-lg border border-border/60 bg-card/45 px-3 py-2"
+                  ? "grid gap-1.5 rounded-lg border border-border/60 bg-card/45 px-2.5 py-2"
+                  : "grid gap-2 rounded-lg border border-border/60 bg-card/45 px-3 py-2.5"
               }
               key={`${group.provider}:${group.id}`}
             >
@@ -162,8 +199,10 @@ export function PlanLimitsSection({
               <div
                 className={
                   !compact && singleGroup && windows.length > 1
-                    ? "grid gap-x-5 gap-y-1 sm:grid-cols-2"
-                    : "grid gap-1"
+                    ? "grid gap-x-5 gap-y-2 sm:grid-cols-2"
+                    : compact
+                      ? "grid gap-1.5"
+                      : "grid gap-2"
                 }
               >
                 {windows.map(({ key, label, ariaLabel, snapshot }) => (
@@ -173,6 +212,7 @@ export function PlanLimitsSection({
                     groupLabel={group.label}
                     key={key}
                     label={label}
+                    nowMs={nowMs}
                     provider={group.provider}
                     snapshot={snapshot}
                   />

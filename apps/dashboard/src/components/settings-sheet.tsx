@@ -50,6 +50,11 @@ const TRAY_PRESENTATION_OPTIONS: Array<{ label: string; value: TrayPresentationM
   { label: "Text only", value: "text-only" },
 ];
 
+const TRAY_RESET_TIME_OPTIONS: Array<{ label: string; value: "show" | "hide" }> = [
+  { label: "Show", value: "show" },
+  { label: "Hide", value: "hide" },
+];
+
 function OptionGroup<T extends string>({
   legend,
   options,
@@ -195,6 +200,19 @@ export function SettingsSheet({
               }
               options={TRAY_METRIC_OPTIONS}
               value={settings.trayMetricMode}
+            />
+
+            <OptionGroup
+              description="Show reset countdown on a second line below 5H / Weekly limits in the menu bar."
+              legend="Tray reset time"
+              onChange={(nextValue) =>
+                onChange({
+                  ...settings,
+                  trayShowResetTime: nextValue === "show",
+                })
+              }
+              options={TRAY_RESET_TIME_OPTIONS}
+              value={settings.trayShowResetTime ? "show" : "hide"}
             />
 
             <OptionGroup

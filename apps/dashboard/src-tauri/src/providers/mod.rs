@@ -210,15 +210,91 @@ fn merge_provider_overviews(overviews: Vec<UsageOverview>, limit: usize) -> Usag
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TrayMetricColumn {
+    pub(crate) primary: String,
+    pub(crate) secondary: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TrayStatusSegment {
     pub(crate) provider: ProviderId,
     pub(crate) text: String,
+    pub(crate) columns: Vec<TrayMetricColumn>,
 }
 
-fn provider_prefix(provider: ProviderId) -> &'static str {
+pub(crate) fn provider_prefix(provider: ProviderId) -> &'static str {
     match provider {
         ProviderId::Codex => "CDX",
         ProviderId::Antigravity => "AGY",
+    }
+}
+
+pub(crate) fn format_tray_reset_countdown(
+    resets_at: Option<&str>,
+    now: DateTime<Utc>,
+) -> Option<String> {
+    let parsed = resets_at
+        .and_then(|value| DateTime::parse_from_rfc3339(value).ok())?
+        .with_timezone(&Utc);
+    let total_seconds = parsed.signed_duration_since(now).num_seconds();
+    if total_seconds <= 0 {
+        return Some("Reset".to_string());
+    }
+    if total_seconds < 60 {
+        return Some("<1m".to_string());
+    }
+
+    let total_minutes = total_seconds / 60;
+    let days = total_minutes / (24 * 60);
+    let hours = (total_minutes % (24 * 60)) / 60;
+    let minutes = total_minutes % 60;
+
+    if days >= 1 {
+        Some(if hours > 0 {
+            format!("{days}d {hours}h")
+        } else {
+            format!("{days}d")
+        })
+    } else if hours >= 1 {
+        Some(if minutes > 0 {
+            format!("{hours}h {minutes}m")
+        } else {
+            format!("{hours}h")
+        })
+    } else {
+        Some(format!("{minutes}m"))
+    }
+}
+
+fn segment_from_columns(
+    provider: ProviderId,
+    columns: Vec<TrayMetricColumn>,
+) -> Option<TrayStatusSegment> {
+    if columns.is_empty() {
+        return None;
+    }
+
+    let text = columns
+        .iter()
+        .map(|column| column.primary.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    Some(TrayStatusSegment {
+        provider,
+        text,
+        columns,
+    })
+}
+
+fn single_line_segment(provider: ProviderId, text: String) -> TrayStatusSegment {
+    TrayStatusSegment {
+        provider,
+        columns: vec![TrayMetricColumn {
+            primary: text.clone(),
+            secondary: None,
+        }],
+        text,
     }
 }
 
@@ -242,11 +318,12 @@ fn has_provider_data(overview: &UsageOverview, provider: ProviderId) -> bool {
             .is_some_and(|s| s.provider == provider)
 }
 
-fn format_provider_rate_limit_text(
+fn format_provider_rate_limit_columns(
     overview: &UsageOverview,
     provider: ProviderId,
     tray_metric_mode: TrayMetricMode,
-) -> Option<String> {
+    now: DateTime<Utc>,
+) -> Vec<TrayMetricColumn> {
     let (primary, secondary) = match provider {
         ProviderId::Codex => {
             if let Some(group) = overview
@@ -291,39 +368,46 @@ fn format_provider_rate_limit_text(
         }
     };
 
-    format_window_pair(primary, secondary, tray_metric_mode)
+    format_window_columns(primary, secondary, tray_metric_mode, now)
 }
 
-fn format_window_pair(
+fn format_window_columns(
     primary: Option<&RateLimitSnapshot>,
     secondary: Option<&RateLimitSnapshot>,
     tray_metric_mode: TrayMetricMode,
-) -> Option<String> {
-    let five_hour_remaining = remaining_percent(primary);
-    let weekly_remaining = remaining_percent(secondary);
+    now: DateTime<Utc>,
+) -> Vec<TrayMetricColumn> {
+    let five_hour_column = remaining_percent(primary).map(|value| TrayMetricColumn {
+        primary: format!("5H {value}"),
+        secondary: format_tray_reset_countdown(
+            primary.and_then(|snapshot| snapshot.resets_at.as_deref()),
+            now,
+        ),
+    });
+    let weekly_column = remaining_percent(secondary).map(|value| TrayMetricColumn {
+        primary: format!("W {value}"),
+        secondary: format_tray_reset_countdown(
+            secondary.and_then(|snapshot| snapshot.resets_at.as_deref()),
+            now,
+        ),
+    });
 
     match tray_metric_mode {
-        TrayMetricMode::FiveHour => five_hour_remaining
-            .map(|value| format!("5H {value}"))
+        TrayMetricMode::FiveHour => five_hour_column
             .or_else(|| {
                 primary
                     .is_some_and(|snapshot| snapshot.disabled)
-                    .then(|| weekly_remaining.map(|value| format!("W {value}")))
+                    .then_some(weekly_column)
                     .flatten()
-            }),
-        TrayMetricMode::Weekly => weekly_remaining.map(|value| format!("W {value}")),
-        TrayMetricMode::Both => {
-            let parts = [
-                five_hour_remaining.map(|value| format!("5H {value}")),
-                weekly_remaining.map(|value| format!("W {value}")),
-            ]
+            })
+            .into_iter()
+            .collect(),
+        TrayMetricMode::Weekly => weekly_column.into_iter().collect(),
+        TrayMetricMode::Both => [five_hour_column, weekly_column]
             .into_iter()
             .flatten()
-            .collect::<Vec<_>>();
-
-            (!parts.is_empty()).then(|| parts.join(" "))
-        }
-        TrayMetricMode::Today => None,
+            .collect(),
+        TrayMetricMode::Today => Vec::new(),
     }
 }
 
@@ -331,33 +415,51 @@ pub(crate) fn format_tray_segments(
     overview: &UsageOverview,
     tray_metric_mode: TrayMetricMode,
 ) -> Vec<TrayStatusSegment> {
+    format_tray_segments_at(overview, tray_metric_mode, Utc::now())
+}
+
+pub(crate) fn format_tray_segments_at(
+    overview: &UsageOverview,
+    tray_metric_mode: TrayMetricMode,
+    now: DateTime<Utc>,
+) -> Vec<TrayStatusSegment> {
     match overview.provider {
         ProviderScope::Codex => {
-            let text = if tray_metric_mode == TrayMetricMode::Today {
-                Some(compact_tokens(today_tokens_for_provider(overview, None)))
-            } else {
-                format_provider_rate_limit_text(overview, ProviderId::Codex, tray_metric_mode)
-            };
-            text.into_iter()
-                .map(|text| TrayStatusSegment {
-                    provider: ProviderId::Codex,
-                    text,
-                })
-                .collect()
+            if tray_metric_mode == TrayMetricMode::Today {
+                return vec![single_line_segment(
+                    ProviderId::Codex,
+                    compact_tokens(today_tokens_for_provider(overview, None)),
+                )];
+            }
+            segment_from_columns(
+                ProviderId::Codex,
+                format_provider_rate_limit_columns(overview, ProviderId::Codex, tray_metric_mode, now),
+            )
+            .into_iter()
+            .collect()
         }
         ProviderScope::Antigravity => {
-            let text = if tray_metric_mode == TrayMetricMode::Today {
-                Some(compact_tokens(today_tokens_for_provider(overview, None)))
-            } else {
-                format_provider_rate_limit_text(overview, ProviderId::Antigravity, tray_metric_mode)
-                    .or_else(|| Some(compact_tokens(today_tokens_for_provider(overview, None))))
-            };
-            text.into_iter()
-                .map(|text| TrayStatusSegment {
-                    provider: ProviderId::Antigravity,
-                    text,
-                })
-                .collect()
+            if tray_metric_mode == TrayMetricMode::Today {
+                return vec![single_line_segment(
+                    ProviderId::Antigravity,
+                    compact_tokens(today_tokens_for_provider(overview, None)),
+                )];
+            }
+            vec![segment_from_columns(
+                ProviderId::Antigravity,
+                format_provider_rate_limit_columns(
+                    overview,
+                    ProviderId::Antigravity,
+                    tray_metric_mode,
+                    now,
+                ),
+            )
+            .unwrap_or_else(|| {
+                single_line_segment(
+                    ProviderId::Antigravity,
+                    compact_tokens(today_tokens_for_provider(overview, None)),
+                )
+            })]
         }
         ProviderScope::All => {
             let mut segments = Vec::new();
@@ -365,22 +467,27 @@ pub(crate) fn format_tray_segments(
                 if !has_provider_data(overview, provider) {
                     continue;
                 }
-                let text = if tray_metric_mode == TrayMetricMode::Today {
-                    Some(compact_tokens(today_tokens_for_provider(
-                        overview,
-                        Some(provider),
-                    )))
+                let segment = if tray_metric_mode == TrayMetricMode::Today {
+                    Some(single_line_segment(
+                        provider,
+                        compact_tokens(today_tokens_for_provider(overview, Some(provider))),
+                    ))
                 } else {
-                    format_provider_rate_limit_text(overview, provider, tray_metric_mode).or_else(
-                        || {
-                            (provider == ProviderId::Antigravity).then(|| {
-                                compact_tokens(today_tokens_for_provider(overview, Some(provider)))
-                            })
-                        },
+                    segment_from_columns(
+                        provider,
+                        format_provider_rate_limit_columns(overview, provider, tray_metric_mode, now),
                     )
+                    .or_else(|| {
+                        (provider == ProviderId::Antigravity).then(|| {
+                            single_line_segment(
+                                provider,
+                                compact_tokens(today_tokens_for_provider(overview, Some(provider))),
+                            )
+                        })
+                    })
                 };
-                if let Some(text) = text {
-                    segments.push(TrayStatusSegment { provider, text });
+                if let Some(segment) = segment {
+                    segments.push(segment);
                 }
             }
             segments
@@ -420,8 +527,13 @@ pub(crate) fn format_tray_status(
     let only = &segments[0];
     if tray_metric_mode == TrayMetricMode::Today
         || (overview.provider == ProviderScope::Antigravity
-            && format_provider_rate_limit_text(overview, ProviderId::Antigravity, tray_metric_mode)
-                .is_none())
+            && format_provider_rate_limit_columns(
+                overview,
+                ProviderId::Antigravity,
+                tray_metric_mode,
+                Utc::now(),
+            )
+            .is_empty())
     {
         return match tray_presentation_mode {
             TrayPresentationMode::IconAndText => Some(only.text.clone()),
@@ -432,6 +544,40 @@ pub(crate) fn format_tray_status(
     }
 
     Some(only.text.clone())
+}
+
+pub(crate) fn format_tray_tooltip_text(
+    segments: &[TrayStatusSegment],
+    scope: ProviderScope,
+    tray_show_reset_time: bool,
+) -> Option<String> {
+    if segments.is_empty() {
+        return None;
+    }
+
+    let include_prefix = scope == ProviderScope::All && segments.len() > 1;
+    let formatted = segments
+        .iter()
+        .map(|segment| {
+            let body = segment
+                .columns
+                .iter()
+                .map(|column| match (tray_show_reset_time, column.secondary.as_deref()) {
+                    (true, Some(reset)) => format!("{} ({reset})", column.primary),
+                    _ => column.primary.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            if include_prefix {
+                format!("{} {body}", provider_prefix(segment.provider))
+            } else {
+                body
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" · ");
+
+    Some(format!("TokenMeter · {formatted}"))
 }
 
 fn compact_tokens(total: u64) -> String {
@@ -631,10 +777,18 @@ mod tests {
                 TrayStatusSegment {
                     provider: ProviderId::Codex,
                     text: "1K".into(),
+                    columns: vec![TrayMetricColumn {
+                        primary: "1K".into(),
+                        secondary: None,
+                    }],
                 },
                 TrayStatusSegment {
                     provider: ProviderId::Antigravity,
                     text: "200".into(),
+                    columns: vec![TrayMetricColumn {
+                        primary: "200".into(),
+                        secondary: None,
+                    }],
                 },
             ]
         );
@@ -678,6 +832,88 @@ mod tests {
             )
             .as_deref(),
             Some("5.1K")
+        );
+    }
+
+    #[test]
+    fn formats_tray_reset_countdowns_and_attaches_per_column_secondary_text() {
+        let now = DateTime::parse_from_rfc3339("2026-12-11T00:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        assert_eq!(
+            format_tray_reset_countdown(Some("2026-12-15T12:30:00Z"), now).as_deref(),
+            Some("4d 12h")
+        );
+        assert_eq!(
+            format_tray_reset_countdown(Some("2026-12-13T00:00:00Z"), now).as_deref(),
+            Some("2d")
+        );
+        assert_eq!(
+            format_tray_reset_countdown(Some("2026-12-11T03:20:00Z"), now).as_deref(),
+            Some("3h 20m")
+        );
+        assert_eq!(
+            format_tray_reset_countdown(Some("2026-12-11T03:00:00Z"), now).as_deref(),
+            Some("3h")
+        );
+        assert_eq!(
+            format_tray_reset_countdown(Some("2026-12-11T00:45:00Z"), now).as_deref(),
+            Some("45m")
+        );
+        assert_eq!(
+            format_tray_reset_countdown(Some("2026-12-11T00:00:30Z"), now).as_deref(),
+            Some("<1m")
+        );
+        assert_eq!(
+            format_tray_reset_countdown(Some("2026-12-10T23:59:00Z"), now).as_deref(),
+            Some("Reset")
+        );
+        assert_eq!(format_tray_reset_countdown(None, now), None);
+
+        let mut overview = provider_overview(ProviderId::Codex, "2026-12-11T00:00:00Z", 100);
+        overview.rate_limit_groups = vec![RateLimitGroup {
+            provider: ProviderId::Codex,
+            id: "codex".into(),
+            label: "Codex".into(),
+            five_hour: Some(RateLimitSnapshot {
+                used_percent: 10.0,
+                window_minutes: Some(300),
+                resets_at: Some("2026-12-11T03:20:00Z".into()),
+                disabled: false,
+            }),
+            weekly: Some(RateLimitSnapshot {
+                used_percent: 20.0,
+                window_minutes: Some(10_080),
+                resets_at: Some("2026-12-15T12:00:00Z".into()),
+                disabled: false,
+            }),
+        }];
+
+        let segments = format_tray_segments_at(&overview, TrayMetricMode::Both, now);
+        assert_eq!(
+            segments,
+            vec![TrayStatusSegment {
+                provider: ProviderId::Codex,
+                text: "5H 90 W 80".into(),
+                columns: vec![
+                    TrayMetricColumn {
+                        primary: "5H 90".into(),
+                        secondary: Some("3h 20m".into()),
+                    },
+                    TrayMetricColumn {
+                        primary: "W 80".into(),
+                        secondary: Some("4d 12h".into()),
+                    },
+                ],
+            }]
+        );
+        assert_eq!(
+            format_tray_tooltip_text(&segments, ProviderScope::Codex, true).as_deref(),
+            Some("TokenMeter · 5H 90 (3h 20m) W 80 (4d 12h)")
+        );
+        assert_eq!(
+            format_tray_tooltip_text(&segments, ProviderScope::Codex, false).as_deref(),
+            Some("TokenMeter · 5H 90 W 80")
         );
     }
 }
